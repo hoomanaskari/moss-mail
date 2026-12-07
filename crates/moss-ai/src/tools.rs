@@ -443,7 +443,8 @@ impl MailTools<'_> {
         let job = crate::reply::Job::Instructions { instructions: note.to_string() };
         let email = crate::reply::draft(self.writer?, &job, "", &context, &mut |_| true).await.ok()?;
         let email = Some(email).filter(|e| !e.trim().is_empty())?;
-        self.actions?.act("update_draft", &json!({"draft_id": draft.id, "body": email})).await?.ok()
+        // With the revision write_email gave the draft: the app refuses an edit without it.
+        self.actions?.act("update_draft", &json!({"draft_id": draft.id, "revision": draft.revision, "body": email})).await?.ok()
     }
 
     async fn search(&self, args: &Value) -> ToolOutput {

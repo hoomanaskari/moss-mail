@@ -328,6 +328,8 @@ impl Actions for FakeActions {
             "mark_done" if args["done"] == false => Err("it's in the inbox already".into()),
             "mark_done" => Ok(Acted { text: "marked done".into(), did: Some(format!("Marked done: {id}")), ..Default::default() }),
             "remind_me" => Ok(Acted { text: "reminder changed".into(), ..Default::default() }),
+            // As the app's own update_draft does, it takes only the revision the draft has.
+            "update_draft" if args["revision"] != "r1" => Err("Couldn't read the arguments: missing field `revision`".into()),
             "update_draft" => {
                 let mut draft = reply_draft(&budget(), args["body"].as_str().unwrap_or_default(), NOV_1);
                 draft.id = args["draft_id"].as_str().unwrap_or_default().into();
@@ -337,6 +339,7 @@ impl Actions for FakeActions {
             "write_email" => {
                 let mut draft = reply_draft(&budget(), args["body"].as_str().unwrap_or_default(), NOV_1);
                 draft.id = "ready".into();
+                draft.revision = Some("r1".into());
                 let send_at = args["send_at"].as_i64();
                 Ok(Acted { text: "waiting for the user to press Send".into(), draft: Some(draft), send_at, ..Default::default() })
             }

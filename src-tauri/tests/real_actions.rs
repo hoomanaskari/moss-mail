@@ -89,7 +89,8 @@ fn mailbox(dir: &Path) -> Engine {
         let source = MessageSource {
             account_id: "work".into(),
             mailbox: "INBOX".into(),
-            provider_id: i.to_string(),
+            // As an IMAP id is: UIDVALIDITY:UID, both above zero. The app queues nothing for any other.
+            provider_id: format!("1:{}", i + 1),
             ..Default::default()
         };
         store.ingest(e, &source).unwrap();
@@ -439,7 +440,7 @@ async fn the_real_writing_model_finds_emails_by_a_phrase_and_stops_reminders() {
         let source = MessageSource {
             account_id: "work".into(),
             mailbox: "INBOX".into(),
-            provider_id: format!("t{i}"),
+            provider_id: format!("1:{}", 100 + i),
             ..Default::default()
         };
         store
@@ -517,7 +518,7 @@ async fn the_real_writing_model_drafts_a_reply_from_a_name() {
         let source = MessageSource {
             account_id: "work".into(),
             mailbox: "INBOX".into(),
-            provider_id: "alex".into(),
+            provider_id: "1:900".into(),
             ..Default::default()
         };
         let body = "Hi Maya, thanks for reaching out. I can review the sample cabinet at the studio next Tuesday. Please send a time that suits your team. Alex";
@@ -608,7 +609,7 @@ async fn serve_the_made_up_mailbox_over_mcp() {
         let source = MessageSource {
             account_id: "work".into(),
             mailbox: "INBOX".into(),
-            provider_id: "alex".into(),
+            provider_id: "1:900".into(),
             ..Default::default()
         };
         store

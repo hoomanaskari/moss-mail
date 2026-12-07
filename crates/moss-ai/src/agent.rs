@@ -893,6 +893,7 @@ mod tests {
         assert_eq!(acted[0].0, "write_email");
         assert_eq!(acted[1].0, "update_draft", "the draft gets the written email");
         assert_eq!(acted[1].1["draft_id"], "ready");
+        assert_eq!(acted[1].1["revision"], "r1", "with the revision write_email gave it, or the app refuses the edit");
         // The model hears what write_email said (which kind of email, not to write it out), not
         // the written email: a small model given it pastes it into its answer.
         let Msg::Tool { text, .. } = model.requests()[2].messages.last().unwrap().clone() else { panic!("a tool result") };

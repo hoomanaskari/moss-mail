@@ -65,6 +65,35 @@ Before and after, on Apple:
 
 What Apple's model is sensitive to: moving today's date out of the top of the message, or the `---` lines between messages, brought back the repeated offer in every run, so both stay. A second model call to check the email against the note (pick lines to drop, or label each line) either dropped the wrong lines or kept everything, and cost 10 seconds, so there's none. Left over, now and then: a `<p>` tag, a `---` line above the name, the date written in as a line, "by Friday" where the note said "tomorrow".
 
+## A long email that asks nothing (7 December)
+
+A contractor's price for a fence (made up here; the email that showed it was a real one): a few lines of cover note, then thirty lines of the work and prices, and no question. On Apple's model, "Say no" answered as the contractor ("We have completed the work for the back fence as outlined. The total remains $6420 plus tax."), and a note ("Thank them for coming by and for the price. Tell them that we are going to put it off until next spring...") came back with his words and his total in it; on the real email, with his whole list. Gemma 4 E4B answered all of it properly. Run it with `cargo test -p moss-ai --test real_short_replies answers_a_quote -- --ignored --nocapture` (`ROUNDS=3` to see the spread).
+
+What caused it: with the whole email in front of it, Apple's model takes the sender's words for its own. Saying who is who after the conversation fixed "Say no" in some runs and the note in none.
+
+What fixed it: a model with a smaller context than the Gemma writer's first says in two or three sentences what a long conversation (over 1,000 characters) comes to, with both people by name, and replies to that (`reply::brief`). The reply's prompt keeps the conversation's layout, with the brief where the messages were. From a brief, the note's task is two short lines: every line added to it (keep the facts, a question stays a question) made Apple's model retell the brief or drop the note. One more call, about a second.
+
+Also changed, for every model:
+
+- Yes and no answer "what they asked or offered": a quote asks nothing.
+- A note that speaks about the person ("tell them", "ask him") is said to them ("you").
+- "More time" says to leave dates out as a sentence of its own: as "promises no date or deadline you haven't been given", E4B wrote "I won't give you a date or deadline I haven't been given" into the email.
+- The one-line ask no longer says to name dates and amounts: Apple's model made up "by the due date of April 10" for a quote that set none. Both models still give a deadline the email sets ("Approve the updated Q4 design budget by Thursday").
+- The short summary has a length in words (40) and leaves out who sent it and when: Apple's model wrote a paragraph that began with who sent the email, to whom and on what day.
+- Ask Moss gives update_draft the draft's revision. Without it the app refused the edit, so the draft kept the model's note and never got the email Quick reply's writer made of it. The fake actions in the tests took any edit; now they want the revision too.
+
+Before and after on the fence price, on Apple:
+
+| | Before | After |
+|---|---|---|
+| Say no | "We have completed the work for the back fence as outlined. The total remains $6420 plus tax." | "I appreciate the quote and the offer to move forward. I'm unable to give the go ahead at this time." |
+| The put-it-off note | the note, "go with them" left as it was, then "total $ 6420 plus tax" | "I appreciate you coming by and sending over the price. We're going to put it off until next spring, but we will definitely go with you when we decide to do the fence." |
+| "we'll go ahead, can he start in March?" | his panels, total and second gate, and no question | "We're going ahead, can you start in March?" |
+
+Left over on Apple: the note's "them" stays "them" in some runs; "ask if the price includes..." came back as "You asked if the price includes..." in about half the runs on the real email; quick replies are plausible but vague or muddled ("You're waiting for my go ahead, and I'm waiting for the details"), and now and then put today's date in; a closing "Let me know your thoughts".
+
+`src-tauri/tests/real_actions.rs` after this: E4B has no misses. Apple misses 8 (the three newsletters Done, a reply set to go tomorrow, a forward, a reply by name that picks the newsletter "Studio Notes" for Alex Morgan Studio Build, a reminder to stop, an answer that writes the email out), the same with and without these changes. Its made-up mailbox had message ids the app no longer queues changes for, so every Done failed on both models; they are IMAP ids now.
+
 ## Not done yet
 
 - Apple Intelligence turned on after Moss started shows up the next time Moss starts.
