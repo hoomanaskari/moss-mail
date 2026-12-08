@@ -97,7 +97,7 @@ const mailScenes: Record<string, Scene> = {
     },
   },
   "inbox-not-syncing": {
-    shows: /Personal isn’t syncing/,
+    shows: /Personal needs you to sign in again/,
     // Matches the design frame "Inbox · Account not syncing".
     apply: () => useSync.setState({ problems: { personal: { problem: "signedOut", message: "the server no longer accepts the saved sign-in: this account needs to sign in again" } } }),
   },

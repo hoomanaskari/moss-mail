@@ -1586,27 +1586,32 @@ mod tests {
         let revision = store.block_change("work", refused, 0, moss_store::ChangeFailure::Refused).unwrap();
         let later = store.queue_change("work", "later", 2).unwrap();
         let args = |revision: i64| json!({"account":"work", "change":refused.to_hex(), "revision":revision});
-        // Retry and Discard each start the account's sender in the background. It reports
-        // how its attempt ended with a sync error (these changes can't be read, so each is
-        // blocked in turn); waiting for that keeps the test from racing it for the queue.
-        let (tx, attempts) = std::sync::mpsc::channel();
+        // Each command and the background sender announce changes. Wait for the
+        // durable outcome so an earlier notification can't race the next assertion.
+        let (tx, changes) = std::sync::mpsc::channel();
         a.app.listen(EVENT, move |e| {
             let event: Value = serde_json::from_str(e.payload()).unwrap();
-            if event["type"] == "syncError" && event["accountId"] == "work" { let _ = tx.send(()); }
+            if event["type"] == "serverChangesChanged" && event["accountId"] == "work" { let _ = tx.send(()); }
         });
-        let attempted = || attempts.recv_timeout(std::time::Duration::from_secs(10)).expect("the sender's attempt ends");
+        let wait_for_block = |id| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                changes.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())).expect("server change notification");
+                let head = store.earliest_change("work").unwrap().unwrap();
+                if head.id == id && head.failure == Some(moss_store::ChangeFailure::Unreadable) { return head; }
+            }
+        };
         assert_eq!(a.kind("retry_server_change", args(revision + 1)), "invalid");
         assert_eq!(a.kind("discard_server_change", json!({"account":"work", "change":"not a change", "revision":revision})), "invalid");
         assert_eq!(a.call("retry_server_change", args(revision)).unwrap(), Value::Null);
         // Tried again at once, as asked: still unreadable, so blocked again, at a newer revision.
-        attempted();
-        let head = store.earliest_change("work").unwrap().unwrap();
+        let head = wait_for_block(refused);
         assert_eq!((head.id, head.failure), (refused, Some(moss_store::ChangeFailure::Unreadable)));
         assert!(head.revision > revision);
         assert_eq!(a.kind("discard_server_change", args(revision)), "invalid", "only as the window last saw it");
         assert_eq!(a.call("discard_server_change", args(head.revision)).unwrap(), Value::Null);
         // The later change gets its turn.
-        attempted();
+        wait_for_block(later);
         assert_eq!(store.pending_changes("work").unwrap(), [(later, "later".into())]);
 
         let refused = a.call("remove_account", json!({"id":"work"})).unwrap_err();

@@ -94,17 +94,24 @@ describe("InboxScreen", () => {
     expect(screen.getByRole("tab", { name: /Studio/ })).toHaveTextContent("Offline");
     expect(screen.getByRole("tab", { name: /Work/ })).toHaveTextContent("Not syncing");
     expect(
-      screen.getByText("Personal isn’t syncing: Moss is signed out of maya.ross@fastmail.com, so new mail can’t come in."),
+      screen.getByText("Personal needs you to sign in again to receive new mail."),
     ).toBeInTheDocument();
     // A server problem says so too, with what went wrong; being offline needs no notice.
     expect(screen.getByText("Work isn’t syncing. Moss keeps trying.")).toBeInTheDocument();
     expect(screen.getByText("Why: server error")).toBeInTheDocument();
-    expect(screen.getAllByText(/isn’t syncing/)).toHaveLength(2);
+    expect(screen.getAllByText(/isn’t syncing/)).toHaveLength(1);
     expect(screen.queryByText("Why: no network")).not.toBeInTheDocument();
     // What the server said, so a sign-out can be explained.
     expect(screen.getByText("Why: no saved sign-in")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Sign in again" }));
     expect(s().view).toBe("add-account");
+  });
+
+  it("shows a quiet reconnecting status while Moss retries a mail token", () => {
+    useSync.setState({ problems: { work: { problem: "reconnecting", message: "Retrying sign-in" } } });
+    render(<InboxScreen />);
+    expect(screen.getByRole("tab", { name: /Work/ })).toHaveTextContent("Reconnecting");
+    expect(screen.queryByRole("button", { name: "Sign in again" })).not.toBeInTheDocument();
   });
 
   it("checks every account for new mail when asked", async () => {

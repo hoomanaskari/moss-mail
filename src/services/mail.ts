@@ -64,7 +64,7 @@ export interface ServerChangeStatus {
 /** Why an account isn't syncing right now. */
 export interface SyncIssue {
   accountId: string;
-  problem: "signedOut" | "offline" | "server";
+  problem: "signedOut" | "reconnecting" | "offline" | "server";
   message: string;
 }
 

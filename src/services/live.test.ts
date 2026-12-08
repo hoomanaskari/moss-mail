@@ -225,6 +225,13 @@ describe("engine events", () => {
     expect(useSync.getState().problems.work).toBeUndefined();
   });
 
+  it("clears the settings sign-in prompt when the account is reconnecting", () => {
+    resetStore([], [{ ...work, connection: { provider: "outlook", summary: "Outlook", signedOut: true } }]);
+    handleEvent({ type: "syncError", accountId: "work", problem: "reconnecting", message: "Retrying sign-in" });
+    expect(s().accounts[0].connection?.signedOut).toBe(false);
+    expect(useSync.getState().problems.work.problem).toBe("reconnecting");
+  });
+
   it("an updated account replaces the one shown", () => {
     resetStore([], [work, personal]);
     handleEvent({

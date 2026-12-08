@@ -14,7 +14,7 @@ const names: Record<ServerChangeStatus["kind"], string> = {
   delete: "Delete", restore: "Restore", move: "Move", forwarded: "Forwarded marker", draftCleanup: "Draft cleanup",
 };
 const reasons = {
-  refused: "The server refused this change. Try again, or discard it so later changes can go.",
+  refused: "The server refused this change. Later changes will wait here. You can still receive mail.",
   unreadable: "This version of Moss cannot safely read a saved server change.",
   uncertain: "The server’s answer may mean this change partly worked. Check your mail on the server, then try again or discard it.",
   tooLarge: "A saved server change is too large to process safely.",
@@ -60,6 +60,7 @@ export function ServerChangesNotice() {
     const { status, unavailable, failed } = view;
     const name = plainLabel(account.name);
     const blocked = status?.state === "blocked";
+    const parts = status ? status.completed + status.pending + status.discarded + status.dropped : 0;
     return <div key={account.id} role="status" aria-label={`${name} server change status`} aria-live="polite">
       <Notice variant="caution" icon={TriangleAlert} className={styles.syncProblem}
         action={<span className={noticeStyles.actions}>
@@ -72,7 +73,7 @@ export function ServerChangesNotice() {
           {status.state === "claimed" ? "Waiting for a definite server outcome. Do not repeat this change."
             : status.state === "queued" ? "This change is waiting to reach the server."
               : reasons[status.failure!]}
-          <span className={noticeStyles.detail}>The server acknowledged {status.completed} of {status.completed + status.pending + status.discarded + status.dropped} parts. {status.pending} remain pending.</span>
+          {parts > 1 && <span className={noticeStyles.detail}>The server acknowledged {status.completed} of {parts} parts. {status.pending} remain pending.</span>}
           {(status.discarded > 0 || status.dropped > 0) && <span className={noticeStyles.detail}>Some earlier parts were stopped; they are not counted as successful.</span>}
           {blocked && <span className={noticeStyles.detail}>Discard stops Moss trying: the change stays on this Mac only, and your mail server keeps your mail as it was.</span>}
           {failed && <span className={noticeStyles.detail}>Couldn’t do that: {failed}</span>}

@@ -19,7 +19,7 @@ import { refreshServerChanges, resetServerChanges } from "./serverChanges";
 import { sayInterruptedSends } from "../state/interruptedSends";
 
 export interface SyncProblem {
-  problem: "signedOut" | "offline" | "server";
+  problem: "signedOut" | "reconnecting" | "offline" | "server";
   message: string;
 }
 
@@ -33,6 +33,7 @@ interface SyncState {
 /** What an account says about itself while it can't sync. */
 export const syncProblemLabel: Record<SyncProblem["problem"], string> = {
   signedOut: "Not syncing",
+  reconnecting: "Reconnecting",
   offline: "Offline",
   server: "Not syncing",
 };
@@ -77,7 +78,7 @@ export function handleEvent(e: MailEvent) {
       break;
     case "syncError":
       useSync.setState((s) => ({ problems: { ...s.problems, [e.accountId]: { problem: e.problem, message: e.message } } }));
-      if (e.problem === "signedOut") setSignedOut(e.accountId, true);
+      setSignedOut(e.accountId, e.problem === "signedOut");
       break;
     case "syncOk": {
       const { [e.accountId]: _gone, ...problems } = useSync.getState().problems;

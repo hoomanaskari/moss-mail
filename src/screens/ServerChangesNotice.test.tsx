@@ -43,6 +43,13 @@ it("shows a stuck change at once, and a failed status read, with no wait", () =>
   render(<ServerChangesNotice />);
   expect(screen.getAllByRole("status")).toHaveLength(2);
 });
+it("explains a single refused delete without batch bookkeeping", () => {
+  useServerChanges.setState({ byAccount: { work: { status: { ...status, kind: "delete", failure: "refused", completed: 0, pending: 1 }, unavailable: false } } });
+  render(<ServerChangesNotice />);
+  expect(screen.getByRole("status")).toHaveTextContent("Work: Delete is waiting.");
+  expect(screen.getByRole("status")).toHaveTextContent("Later changes will wait here. You can still receive mail.");
+  expect(screen.queryByText(/acknowledged/)).not.toBeInTheDocument();
+});
 it("shows retained partial work without claiming that the pending parts succeeded", () => {
   useServerChanges.setState({ byAccount: { work: { status, unavailable: false } } });
   render(<ServerChangesNotice />);

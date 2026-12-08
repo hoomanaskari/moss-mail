@@ -133,7 +133,7 @@ export function InboxScreen() {
               </Button>
             }
           >
-            {a.name} isn’t syncing: Moss is signed out of {a.address}, so new mail can’t come in.{" "}
+            {a.name} needs you to sign in again to receive new mail.{" "}
             <span className={styles.syncReason}>Why: {problems[a.id].message}</span>
           </Notice>
         ))}

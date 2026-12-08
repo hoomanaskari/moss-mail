@@ -261,6 +261,7 @@ async fn login(client: async_imap::Client<Io>, credentials: &Credentials) -> Res
         }
     };
     result.map_err(|(e, _)| match e {
+        async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_) if matches!(credentials, Credentials::OAuth2 { .. }) => Error::TokenRejected,
         async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_) => Error::Auth("The server refused sign-in.".into()),
         e => imap_error(e),
     })
@@ -962,6 +963,17 @@ impl Conn {
     /// Moves the messages to Trash by Message-ID, from wherever they are: the Inbox or the
     /// archive, or on Gmail All Mail, which holds everything, so they leave every label.
     async fn trash(&mut self, message_ids: &[String]) -> Result<()> {
+        let result = self.trash_once(message_ids).await;
+        if self.caps.mv && matches!(result, Err(Error::Protocol(_))) {
+            // Native MOVE can be retried by finding just the mail still at the source.
+            // A copy-then-delete fallback could duplicate a copy that already succeeded.
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            return self.trash_once(message_ids).await;
+        }
+        result
+    }
+
+    async fn trash_once(&mut self, message_ids: &[String]) -> Result<()> {
         let ids = searchable(message_ids);
         if ids.is_empty() {
             return Ok(());
@@ -3348,6 +3360,41 @@ mod tests {
         fake.finish().await;
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_oauth_session_reconnects_before_asking_for_sign_in() {
+        let auth = || step("{tag} AUTHENTICATE XOAUTH2", "{tag} NO authentication temporarily failed\r\n");
+        let fake = FakeImap::new(vec![vec![auth()], vec![
+            step("{tag} AUTHENTICATE XOAUTH2", "{tag} OK\r\n"),
+            step("{tag} CAPABILITY", "* CAPABILITY IMAP4rev1\r\n{tag} OK\r\n"),
+            list(&[r#"* LIST () "/" "INBOX""#]),
+        ]]);
+        let p = ImapProvider::with_connector(fake.clone(), Credentials::OAuth2 {
+            username: "ada@x.io".into(), access_token: Secret::from("token"),
+        }, smtp_config(1, vec![]));
+        assert!(matches!(p.list_mailboxes().await, Err(Error::TokenRejected)));
+        assert_eq!(p.list_mailboxes().await.unwrap().len(), 1);
+        drop(p);
+        fake.finish().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_trash_move_rechecks_the_source_before_retrying_once() {
+        for reply in ["{tag} OK\r\n", "{tag} NO still refused\r\n"] {
+            let find = |ids| step(r#"{tag} UID SEARCH HEADER Message-ID "<a@x>""#, ids);
+            let fake = FakeImap::new(vec![script("MOVE", vec![
+                list(&[r#"* LIST () "/" "INBOX""#, r#"* LIST (\Trash) "/" "Bin""#]),
+                inbox(), find("* SEARCH 2\r\n{tag} OK\r\n"),
+                step(r#"{tag} UID MOVE 2 "Bin""#, "{tag} NO busy\r\n"),
+                inbox(), find("* SEARCH 4\r\n{tag} OK\r\n"),
+                step(r#"{tag} UID MOVE 4 "Bin""#, reply),
+            ])]);
+            let p = provider(&fake);
+            assert_eq!(p.trash(&["a@x".into()]).await.is_ok(), reply.contains("OK"));
+            drop(p);
+            fake.finish().await;
+        }
+    }
+
     #[tokio::test]
     async fn signs_in_with_an_oauth_token() {
         let token = base64::engine::general_purpose::STANDARD
@@ -3378,7 +3425,7 @@ mod tests {
             let result = p.list_mailboxes().await;
             assert_eq!(result.is_ok(), works);
             if !works {
-                assert!(matches!(result, Err(Error::Auth(_))));
+                assert!(matches!(result, Err(Error::TokenRejected)));
             }
         }
         fake.finish().await;

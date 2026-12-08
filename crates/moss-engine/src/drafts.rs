@@ -49,7 +49,7 @@ pub(crate) fn saved_cleanup(store: &moss_store::Store, id: &str) -> moss_store::
 
 /// Can't reach the server now: stop, and try again on the next sync.
 fn unreachable(e: &Error) -> bool {
-    matches!(e, Error::Offline(_) | Error::SignedOut(_) | Error::Keychain(_))
+    matches!(e, Error::Reconnecting | Error::Offline(_) | Error::SignedOut(_) | Error::Keychain(_))
 }
 
 impl Shared {

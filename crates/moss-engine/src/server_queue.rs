@@ -24,7 +24,7 @@ use moss_store::{ChangeFailure, ChangeId, ChangeState};
 use crate::{Engine, Error, Result, ServerChange, Shared};
 
 fn recovery_pending() -> Error {
-    Error::Invalid("Server changes need recovery. Later changes are waiting; incoming mail can still be read.".into())
+    Error::QueueWaiting("Server changes need recovery. Later changes are waiting; incoming mail can still be read.".into())
 }
 
 pub(crate) fn require_empty(store: &moss_store::Store, account: &str) -> Result<()> {
@@ -52,7 +52,7 @@ fn attempt(error: moss_providers::Error) -> Attempt {
     use moss_providers::Error as P;
     match error {
         P::NotFound(_) => Attempt::Moot,
-        P::Network(_) | P::RateLimited { .. } | P::Auth(_) => Attempt::Retry(error.into()),
+        P::Network(_) | P::RateLimited { .. } | P::Auth(_) | P::TokenRejected => Attempt::Retry(error.into()),
         P::DeliveryUnknown(_) => Attempt::Uncertain(error.into()),
         _ => Attempt::Refused(error.into()),
     }
@@ -135,7 +135,7 @@ impl Shared {
                 }
             };
             self.store().block_change(account, head.id, revision, failure)?;
-            return Err(error);
+            return Err(Error::QueueWaiting(error.to_string()));
         }
     }
 

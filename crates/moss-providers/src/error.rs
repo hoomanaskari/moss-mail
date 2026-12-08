@@ -8,6 +8,9 @@ pub enum Error {
     /// The server refused the password, token or API key.
     #[error("sign-in refused: {0}")]
     Auth(String),
+    /// IMAP refused the access token. The issuer can still renew the saved sign-in.
+    #[error("The mail server did not accept the access token.")]
+    TokenRejected,
     /// Couldn't reach the server, or the connection dropped. Retrying later may work.
     #[error("connection failed: {0}")]
     Network(String),

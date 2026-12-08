@@ -84,6 +84,10 @@ pub enum Error {
     UnknownThread(String),
     #[error("the server no longer accepts the saved sign-in: {0}")]
     SignedOut(String),
+    #[error("Moss is reconnecting to the mail server.")]
+    Reconnecting,
+    #[error("{0}")]
+    QueueWaiting(String),
     #[error("can't reach the server: {0}")]
     Offline(String),
     #[error("the server refused: {0}")]
@@ -147,6 +151,7 @@ impl From<moss_providers::Error> for Error {
     fn from(e: moss_providers::Error) -> Self {
         use moss_providers::Error as P;
         match e {
+            P::TokenRejected => Error::Reconnecting,
             P::Auth(m) => Error::SignedOut(m),
             P::DeliveryUnknown(m) => Error::DeliveryUnknown(m),
             P::Network(_) | P::RateLimited { .. } => Error::Offline(e.to_string()),
@@ -176,6 +181,7 @@ impl Error {
             Error::UnknownAccount(_) => "unknownAccount",
             Error::UnknownThread(_) => "unknownThread",
             Error::SignedOut(_) => "signedOut",
+            Error::Reconnecting => "reconnecting",
             Error::Offline(_) => "offline",
             Error::Server(_) => "server",
             Error::DeliveryBusy => "deliveryBusy",
@@ -188,7 +194,7 @@ impl Error {
             Error::InvalidAddress(_) => "invalidAddress",
             Error::PrimaryAddress(_) => "primaryAddress",
             Error::NotYourAddress { .. } => "notYourAddress",
-            Error::Invalid(_) => "invalid",
+            Error::Invalid(_) | Error::QueueWaiting(_) => "invalid",
             Error::TooBig(_) => "tooBig",
             Error::UnsentServerChanges(_) => "unsentServerChanges",
         }
@@ -197,6 +203,7 @@ impl Error {
     fn problem(&self) -> Problem {
         match self {
             Error::SignedOut(_) | Error::Keychain(_) => Problem::SignedOut,
+            Error::Reconnecting => Problem::Reconnecting,
             Error::Offline(_) => Problem::Offline,
             _ => Problem::Server,
         }
@@ -598,6 +605,8 @@ impl Shared {
     }
 
     fn report(&self, account_id: &str, error: &Error) {
+        // The durable change notice owns this status, including while drafts wait behind it.
+        if matches!(error, Error::QueueWaiting(_)) { return; }
         let issue = SyncIssue {
             account_id: account_id.into(),
             problem: error.problem(),

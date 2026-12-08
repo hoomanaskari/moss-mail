@@ -28,6 +28,8 @@ pub struct SyncProgress {
 pub enum Problem {
     /// The server no longer accepts the saved password or token: sign in again.
     SignedOut,
+    /// The mail server declined an access token. The worker retries with backoff.
+    Reconnecting,
     /// No connection to the server. Moss keeps retrying.
     Offline,
     /// The server refused something. Moss keeps retrying.

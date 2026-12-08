@@ -387,6 +387,20 @@ async fn a_refused_password_during_sync_waits_for_the_user() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_declined_mail_token_reconnects_without_user_intervention() {
+    let s = setup();
+    s.gmail().await;
+    s.synced().await;
+    s.events.clear();
+    s.fake.fail_next(moss_providers::Error::TokenRejected);
+    s.engine.sync_now(None);
+    s.events.wait_for(|e| matches!(e, Event::SyncError { problem: Problem::Reconnecting, .. })).await;
+    s.events.wait_for(|e| matches!(e, Event::SyncOk { .. })).await;
+    assert!(s.engine.sync_problems().is_empty());
+    assert_eq!(serde_json::to_value(Error::Reconnecting).unwrap()["kind"], "reconnecting");
+}
+
+#[tokio::test(start_paused = true)]
 async fn problems_with_several_accounts_are_listed_in_account_order() {
     let s = setup();
     s.engine.shared.report("work", &Error::Offline("no route".into()));
@@ -545,7 +559,10 @@ async fn a_server_failure_keeps_the_local_change_and_says_so() {
     s.events.clear();
     s.fake.fail_next(moss_providers::Error::Protocol("NO [CANNOT] nope".into()));
     s.engine.mark_done(&id).unwrap();
-    s.events.wait_for(|e| matches!(e, Event::SyncError { problem: Problem::Server, .. })).await;
+    settle().await;
+    s.engine.shared.send_waiting("gmail");
+    settle().await;
+    assert!(s.engine.sync_problems().is_empty(), "a blocked change has its own notice");
     assert!(s.subjects().is_empty());
     // A refusal waits for you to try it again or discard it.
     assert_eq!(s.pending().len(), 1);
@@ -580,6 +597,7 @@ async fn a_change_without_a_definite_answer_goes_back_and_reaches_the_server_onc
         moss_providers::Error::Network("offline".into()),
         moss_providers::Error::RateLimited { retry_after: std::time::Duration::from_secs(1) },
         moss_providers::Error::Auth("token expired".into()),
+        moss_providers::Error::TokenRejected,
     ] {
         let s = setup();
         s.inbox(1, "a@x", "Budget", NOW);
@@ -1300,7 +1318,7 @@ async fn a_refused_forwarded_mark_preserves_local_receipt_and_remote_recovery() 
     s.engine.send(forward(&id)).await.unwrap();
     s.fake.fail_next(moss_providers::Error::Protocol("NO [CANNOT] no keywords here".into()));
     settle().await;
-    assert!(s.events.all().iter().any(|e| matches!(e, Event::SyncError { .. })));
+    assert!(s.engine.sync_problems().is_empty());
     assert_eq!(s.pending().len(), 1);
     assert!(s.engine.thread(&id).unwrap().messages[0].forwarded);
     assert_eq!(s.engine.shared.store().earliest_change("gmail").unwrap().unwrap().failure, Some(moss_store::ChangeFailure::Refused));
