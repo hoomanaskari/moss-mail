@@ -9,6 +9,7 @@ import { digitFroms, pressDigit } from "../test/keys";
 import { resetAskPanel, useAskPanel } from "./askPanel";
 import { useScheduled } from "./scheduled";
 import { openFromTrash, openTrash, useTrash } from "./trash";
+import { openFromSent, openSent, useSent } from "./sent";
 import { sendBeatMs, useStore } from "./store";
 import { useShortcuts } from "./useShortcuts";
 
@@ -66,6 +67,21 @@ describe("single keys", () => {
     await user.keyboard("e");
     expect(s().threads.map((t) => t.id)).toEqual(["x", "a", "b"]);
     expect(useTrash.getState().threads.map((t) => t.id)).toEqual(["y"]);
+  });
+
+  it("reading an email from Sent: ↑/↓ go through Sent, and the email's own keys still work", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    useSent.setState({ threads: [thread("x"), thread("y")] });
+    openSent();
+    await user.keyboard("{ArrowDown}");
+    expect(s().view).toBe("sent");
+    openFromSent("x");
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(s().openThreadId).toBe("y");
+    await user.keyboard("{ArrowUp}");
+    expect(s().openThreadId).toBe("x");
+    await user.keyboard("r");
+    expect(s()).toMatchObject({ view: "compose", draft: { threadId: "x" } });
   });
 
   it("↓ / ↑ move, Enter opens, e marks done", async () => {

@@ -12,6 +12,7 @@ import { useSignatures } from "../state/signatures";
 import { useAskPanel } from "../state/askPanel";
 import { useStore, type SendStep } from "../state/store";
 import { openFromTrash, openTrash, useTrash } from "../state/trash";
+import { openFromSent, openSent, useSent } from "../state/sent";
 import { ThreadScreen } from "./ThreadScreen";
 import { Profiler } from "react";
 
@@ -778,6 +779,18 @@ describe("ThreadScreen: senders", () => {
     expect(s().threads.map((t) => t.id)).toEqual(["x", "a"]);
     expect(useTrash.getState().threads.map((t) => t.id)).toEqual(["y"]);
     expect(screen.getByRole("button", { name: "DoneE" })).toBeInTheDocument();
+  });
+
+  it("an email opened from Sent goes back to Sent and counts its place there", async () => {
+    // First in the inbox, second in Sent: the place counted is Sent's.
+    resetStore([thread("y"), thread("a")]);
+    useSent.setState({ threads: [thread("x", { subject: "Proposal", doneAt: 5 }), thread("y")] });
+    openSent();
+    openFromSent("y");
+    render(<ThreadScreen />);
+    expect(screen.getByText("2 of 2")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Sent/ }));
+    expect(s().view).toBe("sent");
   });
 
   it("an email you forwarded says so, and opens the forward from there or from an earlier message", async () => {

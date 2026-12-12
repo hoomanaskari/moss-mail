@@ -1,6 +1,7 @@
-/** Dev scenes for the Done list, Trash and Undo. */
+/** Dev scenes for the Done list, Trash, Sent and Undo. */
 import { useStore } from "../state/store";
 import { openFromTrash, openTrash, useTrash } from "../state/trash";
+import { openFromSent, openSent, useSent } from "../state/sent";
 import type { Scene } from "./scenes";
 
 export const doneScenes: Record<string, Scene> = {
@@ -32,6 +33,21 @@ export const doneScenes: Record<string, Scene> = {
     apply: () => {
       openTrash();
       openFromTrash("offsite-poll");
+    },
+  },
+  "sent-list": { shows: /Conversations you wrote in/, apply: () => openSent() },
+  "sent-empty": {
+    shows: /Nothing sent yet/,
+    apply: () => {
+      useSent.setState({ threads: [] });
+      openSent();
+    },
+  },
+  "sent-email": {
+    shows: /Agenda for Thursday/,
+    apply: () => {
+      openSent();
+      openFromSent("sent-agenda");
     },
   },
   "undo-toast": {

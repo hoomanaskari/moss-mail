@@ -1082,6 +1082,11 @@ impl Engine {
         Ok(self.shared.store().list_trash(account, limit, self.shared.now())?)
     }
 
+    /// Sent: conversations you wrote in, newest first, for one account or all of them.
+    pub fn sent_threads(&self, account: Option<&str>, limit: usize) -> Result<Vec<ThreadSummary>> {
+        Ok(self.shared.store().list_sent(account, limit, self.shared.now())?)
+    }
+
     /// Done threads, most recently done first, for one account or all of them.
     pub fn done_threads(&self, account: Option<&str>, limit: usize) -> Result<Vec<ThreadSummary>> {
         Ok(self.shared.store().list_done(account, limit, self.shared.now())?)

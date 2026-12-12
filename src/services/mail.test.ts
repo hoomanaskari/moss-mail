@@ -43,6 +43,7 @@ describe("the demo mailbox", () => {
     expect(await demoMail.doneThreads()).toEqual([]);
     expect(await demoMail.blockedThreads()).toEqual([]);
     expect(await demoMail.trashThreads()).toEqual([]);
+    expect(await demoMail.sentThreads()).toEqual([]);
     await demoMail.blockSender("x", true);
     await demoMail.acceptSender("x", true);
     await demoMail.unblockSender("x");

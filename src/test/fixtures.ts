@@ -8,7 +8,8 @@ import { useSignatures } from "../state/signatures";
 import { useStartup } from "../state/startup";
 import { useStore } from "../state/store";
 import { useTrash } from "../state/trash";
-import { trashThreads as demoTrash } from "../data/demo";
+import { sentThreads as demoSent, trashThreads as demoTrash } from "../data/demo";
+import { useSent } from "../state/sent";
 import { pristineUpdates, useUpdates } from "../state/updates";
 import { demoUpdates, setUpdates } from "../services/updates";
 import { installedMoss, useAppIdentity } from "../services/appIdentity";
@@ -112,6 +113,7 @@ export function resetStore(threads: Thread[], accounts: Account[] = [work, perso
   useAppIdentity.setState(installedMoss, true);
   useStartup.setState({ failed: undefined, trying: false });
   useTrash.setState({ threads: [], cursorId: undefined }, true);
+  useSent.setState({ threads: [], cursorId: undefined }, true);
   useStore.setState(
     { ...pristine, accounts, threads, doneThreads: [], blockedThreads: [], cursorId: threads[0]?.id, themeChoice: "system", theme: "dark", readingSize: "default" },
     true,
@@ -130,5 +132,6 @@ export function resetDemoStore() {
   useAppIdentity.setState(installedMoss, true);
   useStartup.setState({ failed: undefined, trying: false });
   useTrash.setState({ threads: demoTrash, cursorId: undefined }, true);
+  useSent.setState({ threads: demoSent, cursorId: undefined }, true);
   useStore.setState({ ...pristine, themeChoice: "system", theme: "dark", readingSize: "default" }, true);
 }

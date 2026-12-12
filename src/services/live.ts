@@ -9,6 +9,7 @@ import { loadScheduled, requestScheduledRefresh, scheduledEvent, useScheduled } 
 import { useSignatures } from "../state/signatures";
 import { loadBlocked, loadDone, reloadThreads, useStore, visibleThreads } from "../state/store";
 import { loadTrash } from "../state/trash";
+import { loadSent } from "../state/sent";
 
 export { reloadThreads };
 import type { SyncSnapshot } from "./accountSetup";
@@ -42,7 +43,7 @@ export const useSync = create<SyncState>()(() => ({ progress: {}, problems: {} }
 
 let pending: ReturnType<typeof setTimeout> | undefined;
 
-/** New mail comes in batches; reload once they settle. The Done, Blocked or Trash list too, while it is on screen. */
+/** New mail comes in batches; reload once they settle. The Done, Blocked, Trash or Sent list too, while it is on screen. */
 function reloadSoon() {
   clearTimeout(pending);
   pending = setTimeout(() => {
@@ -51,6 +52,7 @@ function reloadSoon() {
     if (view === "done") quietly(loadDone());
     if (view === "blocked") quietly(loadBlocked());
     if (view === "trash") quietly(loadTrash());
+    if (view === "sent") quietly(loadSent());
   }, 300);
 }
 

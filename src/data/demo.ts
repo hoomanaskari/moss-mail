@@ -470,3 +470,17 @@ export const trashThreads: Thread[] = [
     lastMessageAt: ago(60 * 24 * 14),
   }),
 ];
+
+/** An email Maya wrote to `to`: the only one in its conversation so far. */
+const yoursTo = (id: string, accountId: string, to: Person, subject: string, time: string, body: string[], lastMessageAt: number): Thread => ({
+  ...simple(id, accountId, "info", to, subject, body[1], time, { lastMessageAt }),
+  messages: [{ id: `${id}-1`, from: me[accountId], to: [to], cc: [], bcc: [], time, sentFull: fullTime(time), paragraphs: body, attachments: [] }],
+  youWroteLast: true,
+});
+
+/** Conversations Maya wrote in, newest first. */
+export const sentThreads: Thread[] = [
+  yoursTo("sent-agenda", "work", people.jonas, "Agenda for Thursday", "10:02 AM", ["Hi Jonas,", "Here is the agenda for Thursday. Add anything I missed.", "Maya"], ago(30)),
+  yoursTo("sent-dessert", "personal", people.mum, "Re: Sunday lunch", "Sat", ["Yes, I’ll be there.", "I’ll bring the lemon tart."], ago(60 * 24 * 2)),
+  yoursTo("sent-titles", "studio", people.priya, "Film titles: notes", "Oct 22", ["Hi Priya,", "Thanks for the quote. Two notes on the titles before we start.", "Maya"], ago(60 * 24 * 12)),
+];

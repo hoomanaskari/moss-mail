@@ -130,6 +130,12 @@ describe("the desktop mail backend", () => {
     expect(invoke).toHaveBeenLastCalledWith("restore_to_inbox", { id: "7" });
   });
 
+  it("loads Sent, newest first", async () => {
+    invoke.mockResolvedValueOnce([summary]);
+    expect((await tauriMail.sentThreads())[0]).toMatchObject({ id: "7" });
+    expect(invoke).toHaveBeenLastCalledWith("sent_threads", { account: null, limit: 200 });
+  });
+
   it("blocks, accepts and unblocks a thread's sender", async () => {
     invoke.mockResolvedValue(null);
     await tauriMail.blockSender("7", false);

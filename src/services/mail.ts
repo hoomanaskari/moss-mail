@@ -148,6 +148,8 @@ export interface MailBackend {
   trashThreads(): Promise<Thread[]>;
   /** Out of Trash and into the inbox, wherever it was deleted from. */
   restoreToInbox(id: string): Promise<void>;
+  /** Sent: conversations you wrote in, newest first. */
+  sentThreads(): Promise<Thread[]>;
   /** Marks every message in the thread read, or unread. */
   markRead(id: string, read: boolean): Promise<void>;
   /** Blocked mail, newest first, from every account's Blocked folder. */
@@ -352,6 +354,7 @@ export const demoMail: MailBackend = {
   deleteThread: done,
   restoreThread: done,
   trashThreads: async () => [],
+  sentThreads: async () => [],
   restoreToInbox: done,
   markRead: done,
   blockedThreads: async () => [],

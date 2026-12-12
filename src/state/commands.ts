@@ -22,6 +22,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Send,
   Settings,
   Signature,
   Sprout,
@@ -45,6 +46,7 @@ import { openScheduled, openSendLater, useScheduled, visibleScheduled } from "./
 import { useSearch } from "./search";
 import { accountFor, findThread, useStore } from "./store";
 import { inTrash, openTrash, restoreToInbox, trashCursor } from "./trash";
+import { openSent } from "./sent";
 import { addressCounts, addressOf, sendingAddresses } from "../lib/addresses";
 import { SEP } from "../lib/text";
 import { dayBefore, dayBeforeDate, remindTime, weekdayOf } from "../lib/time";
@@ -334,6 +336,7 @@ export function paletteGroups(q: string): PaletteGroup[] {
         ])),
     { id: "go-drafts", label: drafts ? `Drafts${SEP}${drafts}` : "Drafts", icon: FilePen, run: s.openDrafts },
     { id: "go-scheduled", label: scheduled ? `Scheduled${SEP}${scheduled}` : "Scheduled", icon: Clock3, run: openScheduled },
+    { id: "go-sent", label: "Sent", icon: Send, run: openSent },
     { id: "go-trash", label: "Trash (deleted emails)", icon: Trash2, run: openTrash },
     { id: "go-blocked", label: "Blocked mail", icon: FolderLock, shortcut: "⌘⇧B", run: s.openBlocked },
     { id: "go-senders", label: "Blocked and accepted senders", icon: UserRoundX, run: s.openSenders },

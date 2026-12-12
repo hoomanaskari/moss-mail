@@ -114,6 +114,12 @@ const TRASH: &str = "(:account IS NULL OR t.account_id = :account)
     AND NOT EXISTS (SELECT 1 FROM messages WHERE thread_id = t.id AND deleted_from IS NULL)
     AND NOT EXISTS (SELECT 1 FROM messages WHERE thread_id = t.id AND blocked = 1)";
 
+/// Threads in Sent: any email you sent that you haven't deleted here, done or not, and not
+/// blocked, which the Blocked list shows instead.
+const SENT: &str = "(:account IS NULL OR t.account_id = :account)
+    AND EXISTS (SELECT 1 FROM messages WHERE thread_id = t.id AND from_me = 1 AND deleted_from IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM messages WHERE thread_id = t.id AND blocked = 1)";
+
 /// A thread row, with the To and Cc addresses (lowercase) of its latest email from someone
 /// else, to tell which of your addresses it came to.
 fn summary(r: &Row) -> rusqlite::Result<(ThreadSummary, Vec<String>)> {
@@ -283,6 +289,11 @@ impl Store {
     /// Trash: threads you deleted here, newest email first, for one account or all of them.
     pub fn list_trash(&self, account: Option<&str>, limit: usize, now: i64) -> Result<Vec<ThreadSummary>> {
         self.list_where(TRASH, account, limit, now)
+    }
+
+    /// Sent: conversations you wrote in, newest email first, for one account or all of them.
+    pub fn list_sent(&self, account: Option<&str>, limit: usize, now: i64) -> Result<Vec<ThreadSummary>> {
+        self.list_where(SENT, account, limit, now)
     }
 
     /// Threads matching `filter` (which uses `:account`), newest first.
@@ -727,6 +738,31 @@ mod tests {
         store.restore_thread(&newer).unwrap();
         add(&mut store, "e", mail().reply_to(&["a@x"]), 40);
         assert!(store.list_trash(None, 10, NOV_1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn sent_holds_every_conversation_you_wrote_in_newest_first_but_not_deleted_or_blocked() {
+        let mut store = store_with_work();
+        let yours = |to: &str, id: &str, minutes: i64| mail().from("maya@northwind.co").to(to).id(id).at(NOV_1 + minutes * 60_000);
+        let only_you = in_sent(&mut store, "a", &yours("lena@studio.co", "a@x", 0).subject("Proposal").build()).thread_id;
+        let replied = add(&mut store, "b", mail().subject("Budget"), 10);
+        in_sent(&mut store, "b2", &yours("daniel@northwind.co", "b2@x", 20).reply_to(&["b@x"]).build());
+        add(&mut store, "c", mail().subject("Not answered"), 30);
+        let blocked = add(&mut store, "d", mail().subject("Offer"), 40);
+        in_sent(&mut store, "d2", &yours("daniel@northwind.co", "d2@x", 45).reply_to(&["d@x"]).build());
+        store.conn.execute("UPDATE messages SET blocked = 1 WHERE thread_id = ?1", [parse_id(&blocked)]).unwrap();
+        let deleted = in_sent(&mut store, "e", &yours("sam@x.co", "e@x", 50).subject("Gone").build()).thread_id;
+        store.delete_thread(&deleted).unwrap();
+        let sent = |account: Option<&str>, limit| store.list_sent(account, limit, NOV_1).unwrap();
+        let list = sent(None, 10);
+        assert_eq!(ids(&list), [replied.as_str(), only_you.as_str()]);
+        // Each row names the other person, even when only you have written.
+        assert_eq!(list[1].from.email, "lena@studio.co");
+        assert_eq!(ids(&sent(Some("work"), 1)), [replied.as_str()]);
+        assert!(sent(Some("other"), 10).is_empty());
+        // Done or not, a conversation you wrote in stays in Sent.
+        store.mark_done(&replied, true, NOV_1).unwrap();
+        assert_eq!(ids(&sent(None, 10)), [replied.as_str(), only_you.as_str()]);
     }
 
     #[test]

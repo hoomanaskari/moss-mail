@@ -183,14 +183,14 @@ describe("paletteGroups", () => {
 
   it("filters Go to, but shows every account when nothing matches", () => {
     expect(group("personal", "Go to")).toEqual(["go-personal"]);
-    expect(group("zzzz", "Go to")).toEqual(["go-all", "go-work", "go-personal", "go-drafts", "go-scheduled", "go-trash", "go-blocked", "go-senders"]);
+    expect(group("zzzz", "Go to")).toEqual(["go-all", "go-work", "go-personal", "go-drafts", "go-scheduled", "go-sent", "go-trash", "go-blocked", "go-senders"]);
     expect(group("blocked", "Go to")).toEqual(["go-blocked", "go-senders"]);
     expect(group("senders", "Go to")).toEqual(["go-senders"]);
   });
 
   it("numbers the first nine accounts ⌘1–⌘9", () => {
     const go = paletteGroups("").find((g) => g.title === "Go to")!.items;
-    expect(go.map((c) => c.shortcut)).toEqual(["⌘0", "⌘1", "⌘2", undefined, undefined, undefined, "⌘⇧B", undefined]);
+    expect(go.map((c) => c.shortcut)).toEqual(["⌘0", "⌘1", "⌘2", undefined, undefined, undefined, undefined, "⌘⇧B", undefined]);
   });
 
 
@@ -336,6 +336,12 @@ describe("senders in the palette", () => {
     resetStore([thread("n", { from: { name: "Pat", email: "pat@gmail.com", initials: "P" }, sender: "new" })]);
     expect(group("block", "Commands")).not.toContain("block-domain");
     expect(group("", "Commands")).not.toContain("accept-domain");
+  });
+
+  it("Go to opens Sent, the emails you wrote", () => {
+    expect(items("sent", "Go to")[0]).toMatchObject({ id: "go-sent", label: "Sent" });
+    run("", "Go to", "go-sent");
+    expect(s().view).toBe("sent");
   });
 
   it("Go to opens Trash, where Back to inbox puts the email in context back", () => {

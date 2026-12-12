@@ -6,6 +6,7 @@ import { useDrafts } from "../state/drafts";
 import { useSignatures } from "../state/signatures";
 import { useStore } from "../state/store";
 import { useTrash } from "../state/trash";
+import { useSent } from "../state/sent";
 import { fakeMail } from "../test/fakeMail";
 import { draft, message, personal, resetStore, thread, work } from "../test/fixtures";
 import { useScheduled } from "../state/scheduled";
@@ -186,6 +187,18 @@ describe("engine events", () => {
     handleEvent({ type: "mailChanged", accountId: "work" });
     await vi.advanceTimersByTimeAsync(300);
     expect(useTrash.getState().threads.map((t) => t.id)).toEqual(["x"]);
+  });
+
+  it("new mail also reloads Sent while it is on screen", async () => {
+    vi.useFakeTimers();
+    const { backend } = fakeMail({ sentThreads: vi.fn(async () => [thread("x")]) });
+    handleEvent({ type: "mailChanged", accountId: "work" });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(backend.sentThreads).not.toHaveBeenCalled();
+    useStore.setState({ view: "sent" });
+    handleEvent({ type: "mailChanged", accountId: "work" });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(useSent.getState().threads.map((t) => t.id)).toEqual(["x"]);
   });
 
   it("says at launch, and when the engine finds one later, that an email you sent didn't go", async () => {

@@ -15,5 +15,7 @@ describe("store in the desktop app", () => {
     expect(s.cursorId).toBeUndefined();
     const { useTrash } = await import("./trash");
     expect(useTrash.getState().threads).toEqual([]);
+    const { useSent } = await import("./sent");
+    expect(useSent.getState().threads).toEqual([]);
   });
 });

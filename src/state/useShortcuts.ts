@@ -10,9 +10,10 @@ import { useQuickReply } from "./quickReply";
 import { openSendLater, useScheduled } from "./scheduled";
 import { accountFor, findThread, openThread, useStore, type View } from "./store";
 import { inTrash, moveTrashReading, restoreToInbox } from "./trash";
+import { moveSentReading, readingSent } from "./sent";
 
 /** Screens that handle their own keys (Esc, ⌘1–⌘6, ↑/↓…). Only ⌘K and ⌘J reach past them. */
-const ownKeys: View[] = ["add-account", "settings", "search", "done", "blocked", "drafts", "senders", "scheduled", "trash"];
+const ownKeys: View[] = ["add-account", "settings", "search", "done", "blocked", "drafts", "senders", "scheduled", "trash", "sent"];
 
 /** Screens without the Ask panel. In the composer ⌘J is Write with Moss. */
 const noAsk: View[] = ["compose", "settings", "add-account"];
@@ -174,6 +175,12 @@ export function useShortcuts() {
           return;
         }
         if (key === "backspace" || key === "delete" || key === "h" || key === "m") return;
+      }
+      // Reading an email opened from Sent: ↑/↓ go through Sent.
+      if ((key === "arrowdown" || key === "arrowup") && readingSent()) {
+        handled();
+        moveSentReading(key === "arrowdown" ? 1 : -1);
+        return;
       }
       switch (key) {
         case "arrowdown":

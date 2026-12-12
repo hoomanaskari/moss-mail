@@ -19,6 +19,7 @@ export function fakeMail(overrides: Partial<MailBackend> = {}) {
     deleteThread: vi.fn(async () => {}),
     restoreThread: vi.fn(async () => {}),
     trashThreads: vi.fn(async (): Promise<Thread[]> => []),
+    sentThreads: vi.fn(async (): Promise<Thread[]> => []),
     restoreToInbox: vi.fn(async () => {}),
     markRead: vi.fn(async () => {}),
     blockedThreads: vi.fn(async (): Promise<Thread[]> => []),
