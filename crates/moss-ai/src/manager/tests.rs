@@ -1697,27 +1697,34 @@ async fn with_the_writer_deleted_the_next_model_in_writes() {
 }
 
 #[tokio::test]
-async fn a_mac_with_apple_intelligence_writes_with_it_and_downloads_no_writing_model() {
+async fn a_mac_with_apple_intelligence_writes_with_the_recommended_gemma_unless_apple_is_picked() {
     let s = with_apple().await;
     let ai = s.ai();
     let status = ai.status();
-    assert_eq!(status.writer, "apple");
+    // Apple's model makes too many mistakes: the Gemma model this Mac runs best writes, and
+    // Apple Intelligence is listed first as a choice.
+    assert_eq!(status.writer, "big");
     let marks: Vec<_> = status.writers.iter().map(|w| (w.id.as_str(), w.recommended)).collect();
-    assert_eq!(marks, [("apple", true), ("small", false), ("big", false), ("huge", false)]);
+    assert_eq!(marks, [("apple", false), ("small", false), ("big", true), ("huge", false)]);
     assert_eq!(status.writers[0].download, ModelDownload::Ready);
+    assert!(!status.features.writing, "big isn't downloaded yet");
+    let essentials = s.catalog.runtime.bytes + s.catalog.embedder.bytes + s.catalog.decider.bytes;
+    let recommended = |st: &Status| st.plans.iter().find(|i| i.plan == Plan::Recommended).unwrap().bytes;
+    assert_eq!(recommended(&status), essentials + s.catalog.writers[1].asset.bytes);
+    assert_eq!(ai.context_tokens(), crate::agent::CONTEXT_TOKENS);
+
+    // Picked instead: it writes with nothing downloaded, and everything else is sorting and search.
+    let status = ai.choose_writer("apple").await.unwrap();
     assert!(status.features.writing, "it writes with nothing downloaded");
     assert!(!status.features.search && !status.features.sorting);
     assert!(status.downloaded.is_empty(), "nothing of it to delete");
-    // Everything this Mac runs well is sorting and search: no Gemma model.
-    let essentials = s.catalog.runtime.bytes + s.catalog.embedder.bytes + s.catalog.decider.bytes;
-    let plan = |p: Plan| status.plans.iter().find(|i| i.plan == p).unwrap().bytes;
-    assert_eq!((plan(Plan::Recommended), plan(Plan::Essentials)), (essentials, essentials));
+    assert_eq!(recommended(&status), essentials);
     assert_eq!(ai.context_tokens(), 8192);
     assert_eq!(crate::chat::ChatModel::context_tokens(&ai), 8192);
 
     s.serve_all().await;
-    ai.download().unwrap().await.unwrap();
-    assert_eq!(ai.status().download, Download::Ready);
+    ai.choose_plan(Plan::Recommended).unwrap();
+    until(&ai, |st| st.download == Download::Ready).await;
     assert!(!ai.parts().dir.join("models").join(s.catalog.writers[1].asset.file).exists());
 }
 
@@ -1730,6 +1737,7 @@ async fn apple_intelligence_writes_through_its_helper() {
         .mount(&s.server)
         .await;
     let ai = s.ai();
+    ai.choose_writer("apple").await.unwrap();
     assert_eq!(ai.write("system", "user", 10).await.unwrap(), "Hi");
     assert_eq!(*s.launcher.binaries.lock().unwrap(), [s.apple.clone().unwrap().binary]);
     assert_eq!(*s.launcher.started.lock().unwrap(), [(PathBuf::from("apple"), Role::Writer)]);
@@ -1759,6 +1767,7 @@ async fn a_gemma_model_asked_for_while_apple_writes_takes_over_once_in() {
     let s = with_apple().await;
     s.serve_all().await;
     let ai = s.ai();
+    ai.choose_writer("apple").await.unwrap();
     ai.download_models(&["small".into()]).unwrap().unwrap().await.unwrap();
     let status = ai.status();
     assert_eq!(status.writer, "small");

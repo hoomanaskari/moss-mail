@@ -60,13 +60,18 @@ describe("AI settings", () => {
     const models = screen.getByRole("radiogroup", { name: "Writing model" });
     expect(within(models).getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(["Apple Intelligence", "Gemma 4 E2B", "Gemma 4 E4B", "Gemma 4 26B"]);
     const apple = row("Apple Intelligence");
-    expect(screen.getByRole("radio", { name: "Apple Intelligence" })).toBeChecked();
-    expect(within(apple).getByText("Recommended")).toBeInTheDocument();
+    // Not chosen unless you pick it: the recommended Gemma model writes.
+    expect(screen.getByRole("radio", { name: "Apple Intelligence" })).not.toBeChecked();
+    expect(status()?.writer).toBe("e4b");
+    await userEvent.click(screen.getByRole("radio", { name: "Apple Intelligence" }));
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Apple Intelligence" })).toBeChecked());
+    expect(within(apple).queryByText("Recommended")).not.toBeInTheDocument();
     expect(within(apple).getByText("Ready")).toBeInTheDocument();
     expect(within(apple).getByText("Built in")).toBeInTheDocument();
     expect(apple).toHaveTextContent("Built into macOS: quick, with nothing to download.");
     expect(within(apple).queryByRole("button")).not.toBeInTheDocument();
-    expect(within(row("Gemma 4 E4B")).queryByText("Recommended")).not.toBeInTheDocument();
+    // It makes too many mistakes to recommend: E4B keeps the label.
+    expect(within(row("Gemma 4 E4B")).getByText("Recommended")).toBeInTheDocument();
     // ⌘⌫ on it has nothing to delete.
     await userEvent.keyboard("{Control>}{Backspace}{/Control}");
     expect(spy.removeModel).not.toHaveBeenCalled();
@@ -74,7 +79,7 @@ describe("AI settings", () => {
 
   it("goes back to Apple Intelligence from a Gemma model", async () => {
     await renderAt({ apple: true, features: all, writer: "e4b" });
-    expect(screen.getByRole("radio", { name: "Gemma 4 E4B" })).toBeChecked();
+    expect(status()?.writer).toBe("e4b");
     await userEvent.click(screen.getByRole("radio", { name: "Apple Intelligence" }));
     await waitFor(() => expect(status()?.writer).toBe("apple"));
     expect(screen.getByRole("radio", { name: "Apple Intelligence" })).toBeChecked();

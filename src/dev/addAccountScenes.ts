@@ -116,10 +116,16 @@ export const addAccountScenes: Record<string, Scene> = {
     provider: "gmail",
     connected: { id: "gmail", name: "Gmail", letter: "G", address: "maya.ross@gmail.com", color: "green" },
   }),
-  "add-account-ai": {
-    shows: /AI on this Mac/,
+  "add-account-ai": aiStep(/AI on this Mac/),
+  "add-account-ai-apple": aiStep(/Apple Intelligence to write \(built in\)/, true),
+};
+
+/** The first-run AI step, on a Mac with Apple Intelligence or without. */
+function aiStep(shows: RegExp, apple = false): Scene {
+  return {
+    shows,
     apply: () => {
-      setAi(demoAi());
+      setAi(demoAi({ apple }));
       void useAiSettings.getState().loadStatus();
       at(/./, {
         stage: "ai",
@@ -127,5 +133,5 @@ export const addAccountScenes: Record<string, Scene> = {
         connected: { id: "gmail", name: "Gmail", letter: "G", address: "maya.ross@gmail.com", color: "green" },
       }).apply();
     },
-  },
-};
+  };
+}

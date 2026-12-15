@@ -475,6 +475,8 @@ describe("AI on this Mac, after the first account", () => {
     expect(screen.getByText("d3-lite to sort (1.1 GB) · EmbeddingGemma to search (334 MB)")).toBeInTheDocument();
     expect(screen.getByText("Runs only on this Mac. Your mail never leaves it.")).toBeInTheDocument();
     expect(screen.getByRole("contentinfo")).toHaveTextContent("Skip");
+    // No Apple Intelligence on this Mac: nothing to offer instead.
+    expect(screen.queryByRole("radio", { name: /Apple Intelligence/ })).toBeNull();
     // The account is added already.
     expect(s().accounts.some((a) => a.id === "gmail")).toBe(true);
   });
@@ -525,6 +527,51 @@ describe("AI on this Mac, after the first account", () => {
     render(<AddAccountScreen />);
     await userEvent.setup().keyboard("{Enter}");
     expect(f().stage).toBe("provider");
+  });
+
+  it("on a Mac with Apple Intelligence, offers it instead of downloading the recommended model", async () => {
+    await toAiStep({ apple: true });
+    expect(screen.getAllByRole("radio").map((r) => r.closest("label")!.querySelector("span span")!.textContent)).toEqual([
+      "Recommended",
+      "Apple Intelligence",
+      "Essentials only",
+      "Skip for now",
+    ]);
+    // Recommended downloads the Gemma model; Apple Intelligence writes with nothing more to download.
+    expect(screen.getByRole("radio", { name: /Recommended/ })).toBeChecked();
+    expect(screen.getByText("d3-lite to sort (1.1 GB) · EmbeddingGemma to search (334 MB) · Gemma 4 E4B to write (5 GB)")).toBeInTheDocument();
+    expect(screen.getByText("d3-lite to sort (1.1 GB) · EmbeddingGemma to search (334 MB) · Apple Intelligence to write (built in)")).toBeInTheDocument();
+    expect(screen.getByText(/Apple’s built-in model writes summaries and reply drafts/)).toBeInTheDocument();
+    expect(screen.getByText("About 6.4 GB")).toBeInTheDocument();
+    expect(screen.getAllByText("About 1.4 GB")).toHaveLength(2);
+  });
+
+  it("↵ on Apple Intelligence has it write and gets sorting and search", async () => {
+    const demo = await toAiStep({ apple: true });
+    const choose = vi.spyOn(demo, "choose");
+    const plan = vi.spyOn(demo, "plan");
+    const user = userEvent.setup();
+    await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowUp}{ArrowUp}");
+    expect(screen.getByRole("radio", { name: /Apple Intelligence/ })).toBeChecked();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(s()).toMatchObject({ view: "inbox", accountFilter: "gmail" }));
+    expect(choose).toHaveBeenCalledWith("apple");
+    expect(plan).toHaveBeenCalledWith("recommended");
+    expect(choose.mock.invocationCallOrder[0]).toBeLessThan(plan.mock.invocationCallOrder[0]);
+    const status = await demo.status();
+    expect(status.writer).toBe("apple");
+    expect(status.downloaded).toEqual(["embedder", "decider"]);
+  });
+
+  it("Recommended on a Mac with Apple Intelligence downloads the Gemma model", async () => {
+    const demo = await toAiStep({ apple: true });
+    const choose = vi.spyOn(demo, "choose");
+    await userEvent.setup().keyboard("{Enter}");
+    await waitFor(() => expect(s().view).toBe("inbox"));
+    expect(choose).not.toHaveBeenCalled();
+    const status = await demo.status();
+    expect(status.writer).toBe("e4b");
+    expect(status.downloaded).toEqual(["embedder", "decider", "e4b"]);
   });
 
   it("shows nothing until the AI's status is in", () => {

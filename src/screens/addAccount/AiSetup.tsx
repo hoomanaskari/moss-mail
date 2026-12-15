@@ -3,8 +3,8 @@ import { providerById } from "../../data/providers";
 import { Button, Icon, Radio } from "../../design-system/atoms";
 import { ListCard, ListRow, ProviderKind, ScreenHeading, SectionHeader } from "../../design-system/molecules";
 import { FlowLayout } from "../../design-system/templates";
-import type { AiPlan, AiStatus } from "../../services/ai";
-import { aiChoices, useAddAccount, type Connected } from "../../state/addAccount";
+import type { AiStatus } from "../../services/ai";
+import { aiChoicesFor, useAddAccount, type AiChoice, type Connected } from "../../state/addAccount";
 import shared from "../settings/settings.module.css";
 import styles from "./AddAccount.module.css";
 
@@ -20,11 +20,16 @@ function withWriter(s: AiStatus) {
   return `${sortAndSearch(s)} · ${writer ? `${writer.name} to write (${bare(writer.size)})` : "Gemma to write"}`;
 }
 
-const copy: Record<AiPlan, { name: string; sub: string; models?: (status: AiStatus) => string }> = {
+const copy: Record<AiChoice, { name: string; sub: string; models?: (status: AiStatus) => string }> = {
   recommended: {
     name: "Recommended",
     sub: "Everything: sorting, search by meaning, a one-line summary of what each email asks, and reply drafts.",
     models: withWriter,
+  },
+  apple: {
+    name: "Apple Intelligence",
+    sub: "Sorting and search by meaning, and Apple’s built-in model writes summaries and reply drafts. Less to download, but it makes more mistakes.",
+    models: (s) => `${sortAndSearch(s)} · Apple Intelligence to write (built in)`,
   },
   essentials: {
     name: "Essentials only",
@@ -37,11 +42,16 @@ const copy: Record<AiPlan, { name: string; sub: string; models?: (status: AiStat
   },
 };
 
-/** First run, after the first account: what AI to get on this Mac. Recommended is picked for the real Mac. */
+/**
+ * First run, after the first account: what AI to get on this Mac. Recommended is picked for the
+ * real Mac; a Mac with Apple Intelligence can have it write instead of downloading a Gemma model.
+ */
 export function AiSetup({ account, status }: { account: Connected; status: AiStatus }) {
   const f = useAddAccount();
   const provider = providerById(f.provider!);
-  const size = (plan: AiPlan) => (plan === "skip" ? "Nothing to download" : status.plans.find((p) => p.plan === plan)?.size);
+  /** Apple Intelligence is built in: it downloads what Essentials does. */
+  const size = (choice: AiChoice) =>
+    choice === "skip" ? "Nothing to download" : status.plans.find((p) => p.plan === (choice === "apple" ? "essentials" : choice))?.size;
 
   return (
     <FlowLayout gap={24}>
@@ -61,12 +71,12 @@ export function AiSetup({ account, status }: { account: Connected; status: AiSta
           }
         />
         <ListCard role="radiogroup" aria-label="What to get">
-          {aiChoices.map((plan, i) => {
-            const c = copy[plan];
+          {aiChoicesFor(status).map((choice, i) => {
+            const c = copy[choice];
             return (
               <ListRow
                 as="label"
-                key={plan}
+                key={choice}
                 selected={i === f.aiChoice}
                 className={styles.aiChoice}
               >
@@ -76,7 +86,7 @@ export function AiSetup({ account, status }: { account: Connected; status: AiSta
                   <span className={styles.aiSub}>{c.sub}</span>
                   {c.models && <span className={shared.small}>{c.models(status)}</span>}
                 </span>
-                <span className={styles.aiSize}>{size(plan)}</span>
+                <span className={styles.aiSize}>{size(choice)}</span>
               </ListRow>
             );
           })}

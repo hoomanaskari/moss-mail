@@ -4,13 +4,19 @@ import { accountColorOrder, type Account, type AccountColor, type ProviderId } f
 import { accountSetup, type ResendDomain, type Server, type ServerSettings, type SetupFailure } from "../services/accountSetup";
 import { useStore } from "./store";
 import { useAiSettings } from "./aiSettings";
-import type { AiPlan } from "../services/ai";
+import type { AiPlan, AiStatus } from "../services/ai";
 import { openLink } from "../lib/links";
 
 export type Stage = "provider" | "sign-in" | "sync" | "ai";
 
-/** The first-run AI choices, in the order the step lists them. */
-export const aiChoices: AiPlan[] = ["recommended", "essentials", "skip"];
+/** A first-run AI choice: a plan, or Apple Intelligence to write with sorting and search downloaded. */
+export type AiChoice = AiPlan | "apple";
+
+/** The first-run AI choices, in the order the step lists them: Apple Intelligence only on a Mac that has it. */
+export function aiChoicesFor(status?: AiStatus): AiChoice[] {
+  const apple = status?.writers.some((w) => w.id === "apple");
+  return ["recommended", ...(apple ? (["apple"] as const) : []), "essentials", "skip"];
+}
 /** "failed" is anything but a wrong password (no connection, say); `errorMessage` explains it. */
 export type SetupError = "rejected" | "admin-approval" | "failed";
 
@@ -80,7 +86,7 @@ interface AddAccountState {
   addAnother(): void;
   moveAiChoice(step: 1 | -1): void;
   /** Gets the AI chosen (or the one under the cursor), then opens the inbox. */
-  chooseAi(plan?: AiPlan): Promise<void>;
+  chooseAi(choice?: AiChoice): Promise<void>;
 }
 
 const blankServers = (): ServerSettings => ({
@@ -329,10 +335,17 @@ export const useAddAccount = create<AddAccountState>()((set, get) => {
       set(fresh());
     },
 
-    moveAiChoice: (step) => set((s) => ({ aiChoice: Math.min(aiChoices.length - 1, Math.max(0, s.aiChoice + step)) })),
+    moveAiChoice: (step) => {
+      const last = aiChoicesFor(useAiSettings.getState().status).length - 1;
+      set((s) => ({ aiChoice: Math.min(last, Math.max(0, s.aiChoice + step)) }));
+    },
 
-    chooseAi: async (plan) => {
-      await useAiSettings.getState().choosePlan(plan ?? aiChoices[get().aiChoice]);
+    chooseAi: async (choice) => {
+      const ai = useAiSettings.getState();
+      const picked = choice ?? aiChoicesFor(ai.status)[get().aiChoice];
+      // Apple Intelligence writes first, so everything else is sorting and search.
+      if (picked === "apple") await ai.chooseModel("apple");
+      await ai.choosePlan(picked === "apple" ? "recommended" : picked);
       get().finish();
     },
 

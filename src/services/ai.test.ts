@@ -36,14 +36,17 @@ it("the demo downloads at once, switches models, and can start in any state", as
   expect((await ready.status()).download).toEqual({ state: "ready" });
 });
 
-it("on a demo Mac with Apple Intelligence it writes, and a full download gets no writing model", async () => {
+it("on a demo Mac with Apple Intelligence the recommended Gemma writes, and Apple Intelligence picked gets no writing model", async () => {
   const demo = demoAi({ apple: true });
   const status = await demo.status();
-  expect(status.writer).toBe("apple");
-  expect(status.writers.map((w) => [w.id, w.recommended])).toEqual([["apple", true], ["e2b", false], ["e4b", false], ["26b", false]]);
-  expect(status.features).toEqual({ search: false, sorting: false, writing: true });
-  const essentials = totalFor(demoApple);
-  expect(status.plans.find((p) => p.plan === "recommended")?.bytes).toBe(essentials);
+  // Apple's model makes too many mistakes: E4B writes until you pick Apple Intelligence.
+  expect(status.writer).toBe("e4b");
+  expect(status.writers.map((w) => [w.id, w.recommended])).toEqual([["apple", false], ["e2b", false], ["e4b", true], ["26b", false]]);
+  expect(status.features).toEqual({ search: false, sorting: false, writing: false });
+  expect(status.plans.find((p) => p.plan === "recommended")?.bytes).toBe(totalFor(status.writers[2]));
+  const apple = await demo.choose("apple");
+  expect(apple.features).toEqual({ search: false, sorting: false, writing: true });
+  expect(apple.plans.find((p) => p.plan === "recommended")?.bytes).toBe(totalFor(demoApple));
   const got = await demo.download();
   expect(got.download).toEqual({ state: "ready" });
   expect(got.downloaded).toEqual(["embedder", "decider"]);

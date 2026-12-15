@@ -368,12 +368,9 @@ impl Ai {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         let memory = parts.machine.memory_gb();
-        // Apple Intelligence first, where there is one: it writes with nothing to download.
-        let fallback = match parts.apple {
-            Some(_) => apple::ID,
-            None => catalog::recommended(&parts.catalog.writers, memory).id,
-        }
-        .to_string();
+        // The Gemma model this Mac runs best, even where Apple Intelligence is on: Apple's model
+        // makes too many mistakes to write unless it's picked.
+        let fallback = catalog::recommended(&parts.catalog.writers, memory).id.to_string();
         // Someone who chose a writing model before plans existed wanted the lot.
         let plan = settings.plan.or(settings.writer.as_ref().map(|_| Plan::Recommended));
         let writer = settings
@@ -579,10 +576,10 @@ impl Ai {
         let gemma = catalog::writers_for(&catalog.writers, memory)
             .into_iter()
             .zip(&catalog.writers)
-            .map(|(info, w)| WriterInfo { download: self.model_download(w.asset), recommended: info.recommended && !apple, ..info });
+            .map(|(info, w)| WriterInfo { download: self.model_download(w.asset), ..info });
         Status {
             machine: self.parts().machine.label(),
-            writers: apple.then(|| apple::info(true)).into_iter().chain(gemma).collect(),
+            writers: apple.then(apple::info).into_iter().chain(gemma).collect(),
             writer: self.writer_key(),
             decider_size: catalog::size_label(catalog.decider.bytes),
             embedder_size: catalog::size_label(catalog.embedder.bytes),

@@ -21,15 +21,16 @@ pub struct Apple {
     pub context: usize,
 }
 
-/// Apple Intelligence as Settings lists it: built in, so always ready.
-pub fn info(recommended: bool) -> WriterInfo {
+/// Apple Intelligence as Settings lists it: built in, so always ready. Never recommended: it makes
+/// too many mistakes, so a Gemma model keeps that label.
+pub fn info() -> WriterInfo {
     WriterInfo {
         id: ID.into(),
         name: "Apple Intelligence".into(),
         sub: "Built into macOS: quick, with nothing to download.".into(),
         size: "Built in".into(),
         bytes: 0,
-        recommended,
+        recommended: false,
         too_big: false,
         download: ModelDownload::Ready,
     }
@@ -83,12 +84,13 @@ mod tests {
 
     #[test]
     fn settings_lists_it_as_built_in_and_ready() {
-        let info = info(true);
+        let info = info();
         assert_eq!((info.id.as_str(), info.name.as_str(), info.size.as_str()), (ID, "Apple Intelligence", "Built in"));
         assert_eq!(info.download, ModelDownload::Ready);
-        assert!(info.recommended && !info.too_big && info.bytes == 0);
+        assert!(!info.too_big && info.bytes == 0);
         assert!(!info.sub.contains('—'));
-        assert!(!super::info(false).recommended);
+        // It makes too many mistakes to recommend: a Gemma model keeps the label.
+        assert!(!info.recommended);
     }
 
     #[test]

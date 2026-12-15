@@ -130,14 +130,14 @@ const deciderBytes = 1_082_017_344;
 const essentials = runtimeBytes + embedderBytes + deciderBytes;
 
 /** "About 6.4 GB", like the Rust side's size labels. */
-/** Apple Intelligence, on a Mac that has it: built in, so always ready, with nothing to download. */
+/** Apple Intelligence, on a Mac that has it: built in, so always ready, with nothing to download. Never recommended: it makes too many mistakes. */
 export const demoApple: AiWriter = {
   id: "apple",
   name: "Apple Intelligence",
   sub: "Built into macOS: quick, with nothing to download.",
   size: "Built in",
   bytes: 0,
-  recommended: true,
+  recommended: false,
   tooBig: false,
   download: { state: "ready" },
 };
@@ -169,7 +169,7 @@ export interface DemoAiStart {
   writer?: string;
   /** A writing model that started writing by itself when its download finished. */
   tookOver?: string;
-  /** This Mac has Apple Intelligence: it's listed first, recommended, and writes unless `writer` says otherwise. */
+  /** This Mac has Apple Intelligence: it's listed first, and writes only when `writer` says so. */
   apple?: boolean;
 }
 
@@ -189,10 +189,10 @@ const sum = (ids: string[]) => ids.reduce((n, id) => n + bytesOf(id), 0);
 export function demoAi(start: AiDownload | DemoAiStart = {}): AiBackend {
   const from: DemoAiStart = "state" in start ? { download: start } : start;
   const handlers = new Set<(status: AiStatus) => void>();
-  const writers = from.apple ? [demoApple, ...demoWriters.map((w) => ({ ...w, recommended: false }))] : demoWriters;
+  const writers = from.apple ? [demoApple, ...demoWriters] : demoWriters;
   /** Built in: never downloaded, never deleted. */
   const builtIn = (id: string) => id === demoApple.id;
-  let writer = writers.find((w) => w.id === from.writer) ?? (from.apple ? demoApple : demoWriters[1]);
+  let writer = writers.find((w) => w.id === from.writer) ?? demoWriters[1];
   let state: AiDownload = from.download ?? { state: "missing", done: 0, total: totalFor(writer) };
   let plan: AiPlan | null = from.plan ?? (from.download ? "recommended" : null);
   const features = from.features ?? (state.state === "ready" ? all : none);

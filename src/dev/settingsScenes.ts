@@ -84,7 +84,7 @@ export const settingsScenes: Record<string, Scene> = {
     }),
   },
   "settings-ai-ready": { shows: /^Ready$/, apply: aiWith({ features: all }) },
-  "settings-ai-apple": { shows: /Built into macOS: quick, with nothing to download\./, apply: aiWith({ apple: true, features: { search: true, sorting: true, writing: true } }) },
+  "settings-ai-apple": { shows: /Built into macOS: quick, with nothing to download\./, apply: aiWith({ apple: true, writer: "apple", features: { search: true, sorting: true, writing: true } }) },
   "settings-ai-took-over": { shows: /Gemma 4 E2B is ready and now writes for you\./, apply: aiWith({ features: all, have: ["e2b"], writer: "e2b", tookOver: "e2b" }) },
   "settings-ai-finished-not-chosen": { shows: /Fastest\. Good for summaries and quick replies\./, apply: aiWith({ features: all, have: ["e2b"] }) },
   "settings-storage": { shows: /142 MB of 500 MB/, apply: at("storage") },
