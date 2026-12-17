@@ -259,6 +259,7 @@ function RecipientRow({ field, people, account, contacts, picks = [], onPick, la
       {people.map((p) => (
         <RecipientChip
           key={p.email}
+          email={p.email}
           name={p.name}
           initials={p.initials}
           external={isExternal(p, account)}

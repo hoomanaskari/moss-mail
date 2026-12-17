@@ -173,7 +173,7 @@ impl MossTools {
                 }
                 send_at = args.send_at.as_deref().map(time).transpose()?;
                 let forwarded = args.forward_thread.as_deref().and_then(|id| self.engine.thread(id.trim()).ok()).map(|t| t.summary.subject);
-                let draft = self.drafted(send_fields(args))?;
+                let draft = self.drafted(send_fields(args)).await?;
                 let draft = self.engine.save_draft(&draft).map_err(super::text)?;
                 self.drafts_changed(&draft.from_account_id);
                 let mut v = self.view(&draft)?;

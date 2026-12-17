@@ -1879,6 +1879,30 @@ async fn emails_carry_the_signature_moss_picks_unless_told_otherwise() {
 }
 
 #[tokio::test]
+async fn reply_to_replaces_the_sender_and_deduplicates_reply_all() {
+    use rmcp::handler::server::wrapper::Parameters;
+    let s = setup_with(&[raw("cancel@x", "Bookings <bot@example.org>", "Cancelled",
+        "Reply-To: Alex <alex@example.org>, Sam <sam@example.org>, ALEX@example.org\r\nCc: SAM@example.org, Pat <pat@example.org>\r\nBcc: secret@example.org\r\n", "Cancelled")]);
+    let kept = Arc::new(Kept::default());
+    let tools = tools_with(&s, kept.clone());
+    for all in [false, true] {
+        tools.send(Parameters(tools::SendArgs {
+            reply_to_thread: Some(subject_id(&s, "work", "Cancelled")),
+            reply_all: Some(all),
+            ..Default::default()
+        })).await.unwrap();
+    }
+    let sent = kept.sent.lock().unwrap();
+    for d in sent.iter() {
+        assert_eq!(d.to.iter().map(|p| p.email.as_str()).collect::<Vec<_>>(), ["alex@example.org", "sam@example.org"]);
+        assert!(d.bcc.is_empty());
+    }
+    assert!(sent[0].cc.is_empty());
+    assert_eq!(sent[1].cc.len(), 1);
+    assert_eq!(sent[1].cc[0].email, "pat@example.org");
+}
+
+#[tokio::test]
 async fn reply_all_answers_everyone_but_the_user_and_forward_keeps_the_files() {
     use rmcp::handler::server::wrapper::Parameters;
     let s = setup();

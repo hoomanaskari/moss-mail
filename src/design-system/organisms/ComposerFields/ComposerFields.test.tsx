@@ -53,6 +53,22 @@ const options = () => screen.queryAllByRole("option");
 const suggested = () => options().map((o) => contacts.find((c) => o.textContent?.includes(c.email))?.name);
 const highlighted = () => options().find((o) => o.getAttribute("aria-selected") === "true");
 
+it("reveals and copies each To, CC and BCC chip without removing it or focusing the input", async () => {
+  const user = userEvent.setup();
+  const fields = props({ to: [lena], cc: [jonas], bcc: [ines], showCc: true, showBcc: true });
+  render(<ComposerFields {...fields} />);
+  for (const p of [lena, jonas, ines]) {
+    await user.click(screen.getByText(p.name));
+    expect(screen.getByText(p.email)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Copy address" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Copy address" }));
+    expect(await navigator.clipboard.readText()).toBe(p.email);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByText(p.email)).toBeNull();
+  }
+  expect(fields.onChange).not.toHaveBeenCalled();
+});
+
 describe("summary", () => {
   it("folds everything into one line: account, short names, cc and a bcc count", () => {
     render(<ComposerFields {...props({ open: false, to: [lena, priya], cc: [jonas, ines, daniel], bcc: [maya] })} />);

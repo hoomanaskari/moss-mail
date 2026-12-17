@@ -178,7 +178,7 @@ fn supplied(files: &[SuppliedAttachment]) -> Result<Vec<(String, Vec<u8>)>, Stri
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct CreateArgs {
-    /// For a reply: the thread it answers. It goes to the person who wrote, with "Re:" and the thread's subject.
+    /// For a reply: the thread it answers. It goes to Reply-To when present, otherwise to the sender, with "Re:" and the thread's subject.
     pub reply_to_thread: Option<String>,
     /// With reply_to_thread: reply to everyone on its latest email, not only who wrote.
     pub reply_all: Option<bool>,
@@ -242,7 +242,7 @@ pub struct SendArgs {
     pub revision: Option<String>,
     /// Sends this draft, from list_drafts or create_draft, with any changes below. Leave out to send a new email, reply or forward.
     pub draft_id: Option<String>,
-    /// For a reply: the thread it answers. It goes to the person who wrote, with "Re:" and the thread's subject.
+    /// For a reply: the thread it answers. It goes to Reply-To when present, otherwise to the sender, with "Re:" and the thread's subject.
     pub reply_to_thread: Option<String>,
     /// With reply_to_thread: reply to everyone on its latest email, not only who wrote.
     pub reply_all: Option<bool>,
@@ -700,7 +700,7 @@ impl MossTools {
             body: args.body,
             ..Default::default()
         };
-        self.keep(self.drafted(fields)?)
+        self.keep(self.drafted(fields).await?)
     }
 
     #[tool(
@@ -725,7 +725,7 @@ impl MossTools {
             body: args.body,
             ..Default::default()
         };
-        self.keep(self.drafted(fields)?)
+        self.keep(self.drafted(fields).await?)
     }
 
     #[tool(
@@ -757,7 +757,7 @@ impl MossTools {
         }
         let retried = request.is_some();
         let operation = request.map_or_else(new_id, |(_, operation)| operation);
-        let draft = self.drafted(fields)?;
+        let draft = self.drafted(fields).await?;
         let email = outgoing(&draft, &self.signatures()?);
         if let Some(at) = send_at {
             let outcome = self.outbox.schedule(&operation, &draft, &email, at).map_err(|why| refused(why, retried))?;
@@ -1030,7 +1030,7 @@ impl MossTools {
     }
 
     /// The draft `args` describe: an existing one changed, or a new one.
-    fn drafted(&self, args: Fields) -> Result<Draft, String> {
+    async fn drafted(&self, args: Fields) -> Result<Draft, String> {
         if args.files.as_ref().is_some_and(|files| !files.is_empty()) {
             return Err("Local paths are not authorized. Attach files in Moss and use draft_id, or supply attachment contents.".into());
         }
@@ -1054,7 +1054,7 @@ impl MossTools {
                 if observed.revision.as_deref() != Some(expected) { return Err(moss_engine::Error::DraftConflict.to_string()); }
                 observed
             }
-            None => self.new_draft(&args)?,
+            None => self.new_draft(&args).await?,
         };
         if let Some(account) = &args.account {
             self.account(account)?;
@@ -1196,7 +1196,7 @@ impl MossTools {
         Ok(compact(&v))
     }
 
-    fn new_draft(&self, args: &Fields) -> Result<Draft, String> {
+    async fn new_draft(&self, args: &Fields) -> Result<Draft, String> {
         let blank = |account: String| Draft {
             revision: None,
             id: args.fresh_id.clone().unwrap_or_else(new_id),
@@ -1221,7 +1221,11 @@ impl MossTools {
             .as_ref()
             .or(args.forward_thread.as_ref())
         {
-            let thread = self.engine.thread(thread_id).map_err(text)?;
+            let thread = if args.reply_to_thread.is_some() {
+                self.engine.thread_for_reply(thread_id).await
+            } else {
+                self.engine.thread(thread_id)
+            }.map_err(text)?;
             let account = self.account(&thread.summary.account_id)?;
             let latest = thread.messages.last();
             let mut d = blank(thread.summary.account_id.clone());
@@ -1240,20 +1244,19 @@ impl MossTools {
                 .as_deref()
                 .and_then(|to| sends_from(&account, to).ok().flatten());
             d.subject = format!("Re: {subject}");
-            d.to = vec![thread.summary.from.clone()];
+            d.to = thread.reply_targets();
             if args.reply_all {
                 d.mode = ComposeMode::ReplyAll;
-                let others = |list: &[Person]| -> Vec<Person> {
+                let mut seen: std::collections::HashSet<_> = d.to.iter().map(|p| p.email.to_lowercase()).collect();
+                let mut others = |list: &[Person]| -> Vec<Person> {
                     list.iter()
-                        .filter(|p| !owns(&account, &p.email))
-                        .cloned()
-                        .collect()
+                        .filter(|p| !owns(&account, &p.email) && seen.insert(p.email.to_lowercase()))
+                        .cloned().collect()
                 };
-                let (to, cc) = latest
-                    .map(|m| (others(&m.to), others(&m.cc)))
-                    .unwrap_or_default();
-                d.to.extend(to);
-                d.cc = cc;
+                if let Some(m) = latest {
+                    d.to.extend(others(&m.to));
+                    d.cc = others(&m.cc);
+                }
             } else {
                 d.mode = ComposeMode::Reply;
             }

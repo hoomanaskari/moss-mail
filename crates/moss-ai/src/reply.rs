@@ -783,6 +783,7 @@ mod tests {
         Message {
             id: id.into(),
             thread_id: "t".into(),
+            reply_to: Some(vec![]),
             from,
             to: vec![],
             cc: vec![],

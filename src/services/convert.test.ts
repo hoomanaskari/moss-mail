@@ -169,6 +169,11 @@ describe("threads from the mail engine", () => {
     expect(toThread({ ...summary, summary: "" }, now).messages[0].paragraphs).toEqual([]);
   });
 
+  it("distinguishes a Reply-To list from a pre-upgrade message", () => {
+    const messages = [{ ...full.messages[0], replyTo: [maya] }, { ...full.messages[1], replyTo: null }];
+    expect(toThread({ ...full, messages }, now).messages.map(m => m.replyTo)).toEqual([[maya], null]);
+  });
+
   it("a loaded thread has every message, the latest subject in full", () => {
     const t = toThread(full, now);
     expect(t.partial).toBe(false);

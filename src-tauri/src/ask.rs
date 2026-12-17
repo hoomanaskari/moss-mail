@@ -40,6 +40,10 @@ impl Mail for EngineMail {
         self.0.thread(id).map_err(text)
     }
 
+    async fn thread_for_reply(&self, id: &str) -> Result<Thread, String> {
+        self.0.thread_for_reply(id).await.map_err(text)
+    }
+
     async fn read_thread(&self, id: &str) -> Result<Thread, String> {
         self.0.thread_with_files(id).await.map_err(text)
     }
@@ -194,6 +198,7 @@ pub(crate) mod tests {
         assert!(mail.read_thread("999").await.is_err());
         assert_eq!(mail.people("dana", 5).unwrap()[0].person.email, "dana@acme.co");
 
+        assert_eq!(mail.thread_for_reply(&thread.summary.id).await.unwrap(), thread);
         let draft = moss_ai::tools::reply_draft(&thread, "Here it is.", 1);
         mail.save_draft(&draft).unwrap();
         let persisted = engine.drafts().unwrap().remove(0);

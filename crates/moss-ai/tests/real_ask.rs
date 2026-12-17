@@ -28,6 +28,7 @@ fn thread(id: &str, subject: &str, from: Person, at: i64, text: &str) -> Thread 
     let message = Message {
         id: format!("m{id}"),
         thread_id: id.into(),
+        reply_to: Some(vec![]),
         from: from.clone(),
         to: vec![person("Maya Ross", "maya@northwind-co.example.test")],
         cc: vec![],

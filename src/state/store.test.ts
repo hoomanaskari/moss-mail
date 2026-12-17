@@ -640,6 +640,41 @@ describe("compose", () => {
   });
   beforeEach(() => resetStore([original]));
 
+  it.each(["reply", "reply-all"] as const)("uses all Reply-To targets once for %s", (mode) => {
+    const alex = person("Alex", "alex@example.org");
+    const sam = person("Sam", "sam@example.org");
+    const pat = person("Pat", "pat@example.org");
+    resetStore([thread("q4", { messages: [message({
+      replyTo: [alex, sam, person("Another", "ALEX@example.org")],
+      to: [maya, jonas], cc: [person("Sam", "SAM@example.org"), pat, jonas], bcc: [lena],
+    })] })]);
+    s().compose(mode, "q4");
+    expect(s().draft).toMatchObject(mode === "reply"
+      ? { to: [alex, sam], cc: [], bcc: [] }
+      : { to: [alex, sam, jonas], cc: [pat], bcc: [] });
+  });
+
+  it("resolves an inbox preview before composing, even if you already answered", async () => {
+    resetStore([thread("q4", { partial: true })]);
+    const full = thread("q4", { messages: [message({ replyTo: [jonas] }), message({ from: maya, to: [lena] })] });
+    const { backend } = fakeMail({ thread: vi.fn(async () => full) });
+    await s().compose("reply", "q4");
+    expect(backend.thread).toHaveBeenCalledWith("q4", true);
+    expect(s().draft?.to).toEqual([jonas]);
+  });
+
+  it("does not guess on a legacy lookup failure or open a delayed reply after leaving", async () => {
+    resetStore([thread("q4", { messages: [message({ replyTo: null })] })]);
+    fakeMail({ thread: vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(thread("q4")) });
+    await s().compose("reply", "q4");
+    expect(s().toast?.text).toMatch(/reply address/i);
+    expect(s().draft).toBeUndefined();
+    const pending = s().compose("reply-all", "q4");
+    s().openSettings();
+    await pending;
+    expect(s().view).toBe("settings");
+  });
+
   it("replies to the sender with Re: added once", () => {
     s().compose("reply", "q4");
     expect(s().view).toBe("compose");
@@ -662,7 +697,7 @@ describe("compose", () => {
 
   it("reply-all includes everyone except you and shows CC", () => {
     s().compose("reply-all", "q4");
-    expect(s().draft).toMatchObject({ to: [lena, jonas], cc: [lena], showCc: true });
+    expect(s().draft).toMatchObject({ to: [lena, jonas], cc: [], showCc: true });
   });
 
   it("forwards with nobody filled in", () => {

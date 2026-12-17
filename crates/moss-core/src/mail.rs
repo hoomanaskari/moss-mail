@@ -154,6 +154,9 @@ pub struct Message {
     pub id: String,
     pub thread_id: String,
     pub from: Person,
+    /// None means the original headers predate Reply-To storage. An empty list means use From.
+    #[serde(default)]
+    pub reply_to: Option<Vec<Person>>,
     pub to: Vec<Person>,
     pub cc: Vec<Person>,
     pub bcc: Vec<Person>,
@@ -308,6 +311,20 @@ pub struct Thread {
     pub summary: ThreadSummary,
     /// Oldest first.
     pub messages: Vec<Message>,
+}
+
+impl Thread {
+    /// Match the incoming message represented by the summary, even after a sent follow-up.
+    pub fn reply_message(&self) -> Option<&Message> {
+        self.messages.iter().rev().find(|m| m.from.email.eq_ignore_ascii_case(&self.summary.from.email))
+    }
+
+    pub fn reply_targets(&self) -> Vec<Person> {
+        match self.reply_message().and_then(|m| m.reply_to.as_ref()) {
+            Some(list) if !list.is_empty() => list.clone(),
+            _ => vec![self.summary.from.clone()],
+        }
+    }
 }
 
 /// Who a thread's sender is to you. Decided by rules, never by AI: see `moss-store`'s
@@ -537,6 +554,7 @@ mod tests {
             messages: vec![Message {
                 id: "12".into(),
                 thread_id: "7".into(),
+                reply_to: Some(vec![]),
                 from: daniel(),
                 to: vec![],
                 cc: vec![],

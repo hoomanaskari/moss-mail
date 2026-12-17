@@ -156,7 +156,7 @@ export const tauriMail: MailBackend = {
     const now = Date.now();
     return (await invoke<RustSummary[]>("threads", { account: null })).map((t) => toThread(t, now));
   },
-  thread: async (id) => toThread(await invoke<RustThread>("thread", { id }), Date.now()),
+  thread: async (id, forReply) => toThread(await invoke<RustThread>("thread", forReply ? { id, forReply } : { id }), Date.now()),
   doneThreads: async () => {
     const now = Date.now();
     return (await invoke<RustSummary[]>("done_threads", { account: null, limit: 200 })).map((t) => toThread(t, now));

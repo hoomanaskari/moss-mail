@@ -26,7 +26,7 @@ export default defineConfig({
       exclude: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.ts", "src/test/**", "src/main.tsx", "src/data/demo.ts", "src/**/*.d.ts"],
       reporter: ["text", "html", "json-summary"],
       // Floors, not targets: raise them when coverage goes up, never lower them (see AGENTS.md).
-      thresholds: { lines: 100, functions: 100, statements: 99.95, branches: 99.91 },
+      thresholds: { lines: 100, functions: 100, statements: 99.95, branches: 99.92 },
     },
   },
 });

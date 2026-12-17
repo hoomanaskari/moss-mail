@@ -45,6 +45,7 @@ export function RecipientDetails({ message, account, onHide }: RecipientDetailsP
         <ShortcutHint keys="I" label="Hide" size="sm" labelFirst gap={6} onClick={onHide} />
       </div>
       {group("From", [message.from])}
+      {group("Reply-To", message.replyTo ?? [])}
       {group("To", message.to)}
       {group("CC", message.cc)}
       {group("BCC", message.bcc)}

@@ -73,6 +73,12 @@ describe("the desktop mail backend", () => {
     expect(invoke).toHaveBeenLastCalledWith("thread", { id: "7" });
   });
 
+  it("requests the original reply headers for a preview", async () => {
+    invoke.mockResolvedValueOnce({ ...summary, messages: [] });
+    await tauriMail.thread("7", true);
+    expect(invoke).toHaveBeenCalledWith("thread", { id: "7", forReply: true });
+  });
+
   it("changes an account's addresses, and answers with the account as the engine has it", async () => {
     const rust = {
       id: "icloud",

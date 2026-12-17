@@ -65,6 +65,7 @@ export interface RustAttachment {
 }
 
 export interface RustMessage {
+  replyTo?: RustPerson[] | null;
   id: string;
   threadId: string;
   from: RustPerson;
@@ -142,6 +143,7 @@ function message(m: RustMessage, now: number): Message {
   return {
     id: m.id,
     from: person(m.from),
+    replyTo: m.replyTo === null ? null : m.replyTo?.map(person),
     to: m.to.map(person),
     cc: m.cc.map(person),
     bcc: m.bcc.map(person),

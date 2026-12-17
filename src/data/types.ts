@@ -112,6 +112,8 @@ export interface DraftFile {
 export type ImageTrust = "ask" | "yours" | "you-allowed" | "you-wrote" | "same-company";
 
 export interface Message {
+  /** null on older mail whose headers need recovering. */
+  replyTo?: Person[] | null;
   id: string;
   from: Person;
   to: Person[];

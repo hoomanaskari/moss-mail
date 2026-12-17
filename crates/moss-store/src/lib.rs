@@ -842,8 +842,8 @@ mod tests {
         let path = dir.path().join("moss.db");
         let last = schema::MIGRATIONS.len() - 1;
         let older = older_database(&path, last);
-        // The last update can't run: the table it makes is already there.
-        older.execute_batch("CREATE TABLE recipient_picks (x)").unwrap();
+        // Force a collision with the latest migration while keeping the old version number.
+        older.execute_batch(schema::MIGRATIONS[last]).unwrap();
         assert!(matches!(Store::open(&path), Err(Error::Sqlite(_))));
         assert_eq!(version(&older), last as u32, "the update that failed changed nothing");
         assert_eq!(copied(&path), (last as u32, "kept".into()));

@@ -55,7 +55,7 @@ describe("replying from the address it came to", () => {
 
   it("reply all leaves out every address of yours", () => {
     s().compose("reply-all", "studio");
-    expect(s().draft).toMatchObject({ to: [toStudio.from, jonas], cc: [lena] });
+    expect(s().draft).toMatchObject({ to: [toStudio.from, jonas], cc: [] });
   });
 
   it("mail to an address you don't send from yet is answered from the account's own, with why", () => {

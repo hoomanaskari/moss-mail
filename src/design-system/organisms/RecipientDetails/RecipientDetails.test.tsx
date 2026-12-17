@@ -11,6 +11,14 @@ const tom = person("Tom Hale", "tom@hale.io");
 const group = (label: string) => screen.getByText(label, { selector: "span" }).parentElement!;
 
 describe("RecipientDetails", () => {
+  it("shows and copies Reply-To separately from From", async () => {
+    const user = userEvent.setup();
+    render(<RecipientDetails message={message({ replyTo: [jonas] })} account={work} onHide={() => {}} />);
+    expect(group("From")).toHaveTextContent(lena.email);
+    await user.click(within(group("Reply-To")).getByRole("button", { name: "Copy" }));
+    expect(await navigator.clipboard.readText()).toBe(jonas.email);
+  });
+
   it("counts the sender and every recipient in the title", () => {
     render(
       <RecipientDetails message={message({ to: [maya], cc: [jonas], bcc: [ines] })} account={northwind} onHide={() => {}} />,

@@ -726,6 +726,7 @@ fn thread(messages: &[(&str, &str)]) -> Thread {
         .map(|(id, from)| moss_core::Message {
             id: id.to_string(),
             thread_id: "t".into(),
+            reply_to: Some(vec![]),
             from: person(from),
             to: vec![],
             cc: vec![],

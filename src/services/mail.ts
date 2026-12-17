@@ -134,7 +134,7 @@ export interface MailBackend {
   accounts(): Promise<Account[]>;
   /** Every open thread; their messages load when one is opened. */
   threads(): Promise<Thread[]>;
-  thread(id: string): Promise<Thread | undefined>;
+  thread(id: string, forReply?: boolean): Promise<Thread | undefined>;
   /** The Done list: threads you marked done, most recently done first. */
   doneThreads(): Promise<Thread[]>;
   markDone(id: string): Promise<void>;

@@ -20,6 +20,7 @@
   min-height: 46px;
   padding: 8px 14px;
   cursor: text;
+  flex-wrap: wrap;
 }
 
 .row {

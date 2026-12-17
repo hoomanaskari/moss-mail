@@ -29,6 +29,22 @@ pub struct Ingested {
 }
 
 impl Store {
+    /// Without Message-ID, matching a stored fallback hash needs all the original bytes.
+    pub fn reply_needs_whole_message(&self, id: &str) -> Result<bool> {
+        Ok(self.conn.query_row("SELECT message_id LIKE 'sha256:%' FROM messages WHERE id = ?1",
+            [crate::codec::parse_id(id)], |row| row.get(0))?)
+    }
+
+    /// Recover only the missing routing metadata. A recycled server UID must never redirect a reply.
+    pub fn recover_reply_to(&self, id: &str, raw: &[u8]) -> Result<bool> {
+        let parsed = parse(raw).ok_or(Error::NotEmail)?;
+        Ok(self.conn.execute(
+            "UPDATE messages SET reply_to_json = ?2 WHERE id = ?1 AND reply_to_json IS NULL
+             AND message_id = ?3 AND from_email = ?4",
+            params![crate::codec::parse_id(id), to_json(&parsed.reply_to), parsed.message_id, parsed.from.email],
+        )? == 1)
+    }
+
     /// Stores a raw RFC 822 message. Safe to call again with the same message: it is stored
     /// once per account, however many mailboxes it turns up in, and local state such as
     /// read or done is never reset.
@@ -134,8 +150,8 @@ impl Store {
         tx.execute(
             "INSERT INTO messages (account_id, thread_id, message_id, subject, from_name, from_email, to_json, cc_json,
                  bcc_json, participants, sent_at, received_at, snippet, from_me, split, section, read, done, flagged,
-                 headers_only, forwarded, sender_verified)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
+                 headers_only, forwarded, sender_verified, reply_to_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)",
             params![
                 source.account_id,
                 thread_id,
@@ -165,6 +181,7 @@ impl Store {
                 source.headers_only,
                 source.forwarded,
                 confirmed,
+                to_json(&parsed.reply_to),
             ],
         )?;
         let id = tx.last_insert_rowid();
@@ -407,6 +424,46 @@ mod tests {
     fn in_mailbox(store: &mut Store, mailbox: &str, provider_id: &str, raw: &[u8]) -> Ingested {
         let source = MessageSource { mailbox: mailbox.into(), ..source(provider_id) };
         store.ingest(raw, &source).unwrap()
+    }
+
+    #[test]
+    fn a_refused_reply_to_write_is_reported_and_can_be_retried() {
+        let mut store = store_with_work();
+        let raw = mail().header("Reply-To", "support@example.org").build();
+        let got = ingest(&mut store, "1", &raw);
+        store.conn.execute_batch("UPDATE messages SET reply_to_json = NULL;
+            CREATE TEMP TRIGGER refuse BEFORE UPDATE OF reply_to_json ON messages
+            BEGIN SELECT RAISE(ABORT, 'refused'); END;").unwrap();
+        assert!(matches!(store.recover_reply_to(&got.message_id, &raw), Err(Error::Sqlite(_))));
+        store.conn.execute_batch("DROP TRIGGER refuse").unwrap();
+        assert!(store.recover_reply_to(&got.message_id, &raw).unwrap());
+    }
+
+    #[test]
+    fn reply_to_recovery_refuses_a_different_sender_with_the_same_message_id() {
+        let mut store = store_with_work();
+        let raw = mail().from("Alex <alex@example.org>").header("Reply-To", "support@example.org").build();
+        let got = ingest(&mut store, "1", &raw);
+        store.conn.execute("UPDATE messages SET reply_to_json = NULL", []).unwrap();
+        let wrong = mail().from("Someone <other@example.org>").header("Reply-To", "other@example.org").build();
+        assert!(!store.recover_reply_to(&got.message_id, &wrong).unwrap());
+        assert!(store.recover_reply_to(&got.message_id, &raw).unwrap());
+        assert!(!store.recover_reply_to(&got.message_id, &raw).unwrap());
+        assert_eq!(store.thread(&got.thread_id, NOV_1).unwrap().unwrap().reply_targets()[0].email, "support@example.org");
+    }
+
+    #[test]
+    fn reply_to_survives_header_only_sync_and_absent_or_invalid_addresses_are_empty() {
+        for (value, expected) in [("Alex <alex@example.org>", 1), ("not-an-address", 0), ("", 0)] {
+            let mut store = store_with_work();
+            let raw = mail().header("Reply-To", value).build();
+            let got = store.ingest(&headers_of(&raw), &MessageSource { headers_only: true, ..source("1") }).unwrap();
+            let read = |s: &Store| serde_json::to_value(s.thread(&got.thread_id, NOV_1).unwrap().unwrap()).unwrap();
+            let before = read(&store);
+            assert_eq!(before["messages"][0]["replyTo"].as_array().unwrap().len(), expected);
+            store.fill_in(&got.message_id, &raw).unwrap();
+            assert_eq!(read(&store)["messages"][0]["replyTo"], before["messages"][0]["replyTo"]);
+        }
     }
 
     #[test]

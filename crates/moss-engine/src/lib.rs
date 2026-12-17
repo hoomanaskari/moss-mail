@@ -1011,6 +1011,42 @@ impl Engine {
         thread.ok_or_else(|| Error::UnknownThread(id.into()))
     }
 
+    /// For old inboxes only, get the missing Reply-To from a retained original or a header fetch.
+    /// Do not silently route a reply to From if we could not check the original.
+    pub async fn thread_for_reply(&self, id: &str) -> Result<Thread> {
+        let thread = self.thread(id)?;
+        let Some(m) = thread.reply_message().filter(|m| m.reply_to.is_none()) else {
+            return Ok(thread);
+        };
+        let unavailable = || Error::Unavailable(format!("reply address for message {}", m.id));
+        let original = self.shared.store().raw_message(&m.id)?;
+        if let Some(raw) = original {
+            self.shared.store().recover_reply_to(&m.id, &raw)?;
+        } else {
+            let copies = self.shared.store().server_copies(&m.id)?.ok_or_else(unavailable)?;
+            let provider = self.shared.provider(&copies.account_id).await?;
+            let whole = self.shared.store().reply_needs_whole_message(&m.id)?;
+            for location in copies.locations {
+                let ids = std::slice::from_ref(&location.provider_id);
+                let fetched = if whole {
+                    provider.fetch_messages(&location.mailbox, ids).await?
+                } else {
+                    provider.fetch_headers(&location.mailbox, ids).await?
+                };
+                if let Some(original) = fetched.first() {
+                    if self.shared.store().recover_reply_to(&m.id, &original.raw)? {
+                        break;
+                    }
+                }
+            }
+        }
+        let updated = self.thread(id)?;
+        if updated.reply_message().is_some_and(|m| m.reply_to.is_none()) {
+            return Err(unavailable());
+        }
+        Ok(updated)
+    }
+
     fn change_thread_state(&self, thread_id: &str, action: moss_store::ThreadChange) -> Result<()> {
         use moss_store::ThreadChange;
         let account = self.thread(thread_id)?.summary.account_id;

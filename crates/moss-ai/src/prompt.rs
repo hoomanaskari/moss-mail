@@ -306,6 +306,7 @@ mod tests {
         let m = Message {
             id: "1".into(),
             thread_id: "t".into(),
+            reply_to: Some(vec![]),
             from: Person {
                 name: "Dana".into(),
                 email: "dana@acme.co".into(),

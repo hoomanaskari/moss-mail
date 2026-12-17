@@ -35,6 +35,7 @@ pub struct Parsed {
     pub refs: Vec<String>,
     pub subject: String,
     pub from: Person,
+    pub reply_to: Vec<Person>,
     pub to: Vec<Person>,
     pub cc: Vec<Person>,
     pub bcc: Vec<Person>,
@@ -181,6 +182,15 @@ pub fn parse(raw: &[u8]) -> Option<Parsed> {
         refs,
         subject: message.subject().unwrap_or_default().trim().to_string(),
         from: from.unwrap_or(Person { name: String::new(), email: String::new() }),
+        reply_to: {
+            let mut seen = std::collections::HashSet::new();
+            people(message.reply_to()).into_iter().filter(|p| {
+                let address = p.email.trim();
+                address.split_once('@').is_some_and(|(local, domain)| {
+                    !local.is_empty() && !domain.is_empty() && !domain.contains('@')
+                }) && !address.contains(char::is_whitespace) && seen.insert(address.to_lowercase())
+            }).collect()
+        },
         to: people(message.to()),
         cc: people(message.cc()),
         bcc: people(message.bcc()),

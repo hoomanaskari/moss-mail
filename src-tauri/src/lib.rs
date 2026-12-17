@@ -220,7 +220,10 @@ async fn split_counts(
 }
 
 #[tauri::command]
-async fn thread(engine: State<'_, Engine>, id: String) -> Result<moss_core::Thread> {
+async fn thread(engine: State<'_, Engine>, id: String, for_reply: Option<bool>) -> Result<moss_core::Thread> {
+    if for_reply == Some(true) {
+        return engine.thread_for_reply(&id).await;
+    }
     engine.thread(&id)
 }
 
@@ -2284,7 +2287,9 @@ mod tests {
         assert_eq!(a.call("credential_cleanup_status", json!({})).unwrap(), json!({"pending":false}));
         assert_eq!(a.call("retry_credential_cleanup", json!({})).unwrap(), json!({"pending":false}));
 
+        assert!(a.call("thread", json!({"id": "1", "forReply": "yes"})).unwrap_err().as_str().unwrap().contains("forReply"));
         assert_eq!(a.kind("thread", json!({"id": "1"})), "unknownThread");
+        assert_eq!(a.kind("thread", json!({"id": "1", "forReply": true})), "unknownThread");
         assert_eq!(a.kind("mark_done", json!({"id": "1"})), "unknownThread");
         assert_eq!(a.kind("mark_read", json!({"id": "1", "read": true})), "unknownThread");
         assert_eq!(a.kind("mark_not_done", json!({"id": "1"})), "unknownThread");

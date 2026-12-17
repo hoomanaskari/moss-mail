@@ -411,7 +411,7 @@ impl Store {
         }
         let mut stmt = self.conn.prepare(
             "SELECT m.id, from_name, from_email, to_json, cc_json, bcc_json, subject, sent_at, snippet, read, from_me,
-                    b.method, b.text, b.html, m.forwarded, m.sender_verified
+                    b.method, b.text, b.html, m.forwarded, m.sender_verified, m.reply_to_json
              FROM messages m LEFT JOIN bodies b ON b.message_id = m.id WHERE thread_id = ?1 ORDER BY sent_at, m.id",
         )?;
         let rows = stmt.query_map([id], |r| {
@@ -458,6 +458,7 @@ impl Store {
                 id: message_id.to_string(),
                 thread_id: id.to_string(),
                 from: Person { name: r.get(1)?, email: r.get(2)? },
+                reply_to: r.get_ref(16)?.as_str_or_null()?.map(|_| json(r, 16)).transpose()?,
                 to: json(r, 3)?,
                 cc: json(r, 4)?,
                 bcc: json(r, 5)?,

@@ -14,6 +14,9 @@ pub trait Mail: Send + Sync {
     /// Search by words and meaning, best first.
     async fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, String>;
     fn thread(&self, id: &str) -> Result<Thread, String>;
+    async fn thread_for_reply(&self, id: &str) -> Result<Thread, String> {
+        self.thread(id)
+    }
     /// A thread to read whole, with the text inside its files (`Attachment::text`) where Moss
     /// can read it. By default, as [`Mail::thread`] has it.
     async fn read_thread(&self, id: &str) -> Result<Thread, String> {
@@ -604,11 +607,11 @@ impl MailTools<'_> {
         }
     }
 
-    fn draft(&self, args: &Value) -> ToolOutput {
+    async fn draft(&self, args: &Value) -> ToolOutput {
         let (Some(id), Some(body)) = (id_arg(args, "thread_id"), text_arg(args, "body")) else {
             return ToolOutput::text("draft_reply needs a thread_id and a body.");
         };
-        let thread = match self.mail.thread(&id) {
+        let thread = match self.mail.thread_for_reply(&id).await {
             Ok(thread) => thread,
             Err(e) => return ToolOutput::text(format!("Couldn’t open thread {id}: {e}")),
         };
@@ -703,7 +706,7 @@ impl Tools for MailTools<'_> {
             "list_attachments" => self.files(args),
             "read_attachment" => self.read_file(args).await,
             "find_people" => self.people(args),
-            _ => self.draft(args),
+            _ => self.draft(args).await,
         };
         out.text = cut(&out.text, self.read_chars());
         out
@@ -797,7 +800,7 @@ pub fn reply_draft(thread: &Thread, body: &str, now: i64) -> Draft {
         mode: ComposeMode::Reply,
         thread_id: Some(thread.summary.id.clone()),
         from_account_id: thread.summary.account_id.clone(),
-        to: vec![thread.summary.from.clone()],
+        to: thread.reply_targets(),
         cc: vec![],
         bcc: vec![],
         subject: reply_subject(&thread.summary.subject),
@@ -1270,6 +1273,22 @@ mod tests {
         let full = FakeMail { refuse_drafts: true, ..FakeMail::new() };
         let saving = tools(&full).call("draft_reply", &json!({"thread_id": "41", "body": "x"})).await;
         assert_eq!(saving, ToolOutput::text("Couldn’t save the draft: the disk is full"));
+    }
+
+    #[tokio::test]
+    async fn an_agent_reply_keeps_its_target_even_if_the_thread_disappears() {
+        let mut mail = FakeMail::new();
+        mail.all_words = true;
+        assert!(mail.search("budget unrelatedword", 5).await.unwrap().is_empty());
+        let thread = mail.search("Q4 budget", 5).await.unwrap().remove(0).thread;
+        let target = person("Support", "support@example.org");
+        let mut original = mail.thread(&thread.id).unwrap();
+        original.messages.first_mut().unwrap().reply_to = Some(vec![target.clone()]);
+        let draft = reply_draft(&original, "Thanks", NOV_1);
+        mail.threads.clear();
+        let context = mail.reply_context(&draft).unwrap();
+        assert!(context.messages.is_empty());
+        assert_eq!(draft.to, [target]);
     }
 
     #[test]

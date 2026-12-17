@@ -305,6 +305,7 @@ mod tests {
         Message {
             id: "1".into(),
             thread_id: "7".into(),
+            reply_to: Some(vec![]),
             from: person("Daniel Okafor", "daniel@northwind.co"),
             to: vec![person("Maya Ross", "maya@gmail.com")],
             cc: vec![],

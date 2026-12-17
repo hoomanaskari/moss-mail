@@ -1,7 +1,7 @@
 //! Versioned migrations. Each entry moves the schema up one version; `PRAGMA user_version`
 //! records how far a database has got. Never edit a shipped migration: add a new one.
 
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52];
 
 /// Accounts, mailboxes, threads, messages and their state, attachments, drafts, sync
 /// checkpoints and the keyword index.
@@ -1099,6 +1099,9 @@ CREATE TABLE recipient_picks (
 );
 "#;
 
+/// A null value marks older mail whose reply headers must be recovered on demand.
+const V52: &str = "ALTER TABLE messages ADD COLUMN reply_to_json TEXT;";
+
 #[cfg(test)]
 mod tests {
     use crate::test_support::*;
@@ -1108,6 +1111,16 @@ mod tests {
         let mut statement = store.conn.prepare("SELECT name FROM sqlite_master ORDER BY name").unwrap();
         let all: Vec<String> = statement.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
         all.into_iter().filter(|name| names.contains(&name.as_str())).collect()
+    }
+
+    // Old databases have no reply_to_json column. Seed them using their own schema.
+    fn historical_message(store: &Store, id: i64, subject: &str) {
+        store.conn.execute("INSERT INTO threads (id, account_id, subject, subject_key, participants_key, last_message_at)
+            VALUES (?1, 'work', ?2, ?2, '', 1)", rusqlite::params![id, subject]).unwrap();
+        store.conn.execute("INSERT INTO messages (account_id, thread_id, message_id, subject, from_name, from_email,
+            to_json, cc_json, bcc_json, participants, sent_at, received_at, snippet, from_me, split, section)
+            VALUES ('work', ?1, ?1 || '@x', ?2, 'Alex', 'alex@example.org', '[]', '[]', '[]', '', 1, 1, '', 0, 'important', 'info')",
+            rusqlite::params![id, subject]).unwrap();
     }
 
     const LEFTOVERS: &[&str] = &["agent_requests", "agent_requests_attention", "agent_requests_reserved_owner",
@@ -1121,7 +1134,7 @@ mod tests {
         {
             let mut old = historical_store(&path, 47);
             old.upsert_account(&account("work", "maya@example.test")).unwrap();
-            ingest(&mut old, "1", &mail().build());
+            historical_message(&old, 1, "Older mail");
             old.conn.execute_batch(&format!("
                 INSERT INTO agent_requests(client, request_key, kind, fingerprint_version, fingerprint, draft_id, operation_id, created_at, stage, account_id, snapshot, staged_at)
                     VALUES ('agent', '{key}', 0, 1, '{key}', '{draft}', '{operation}', 0, 'drafted', 'work', '{{}}', 0);
@@ -1131,6 +1144,7 @@ mod tests {
             assert_eq!(objects(&old, LEFTOVERS).len(), LEFTOVERS.len(), "{:?}", objects(&old, LEFTOVERS));
         }
         let mut store = Store::open(&path).unwrap();
+        assert!(store.thread("1", 1).unwrap().unwrap().messages[0].reply_to.is_none());
         assert!(objects(&store, LEFTOVERS).is_empty(), "{:?}", objects(&store, LEFTOVERS));
         assert_eq!(store.accounts().unwrap().len(), 1);
         assert_eq!(store.conn.query_row("SELECT count(*) FROM messages", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
@@ -1152,8 +1166,8 @@ mod tests {
         {
             let mut old = historical_store(&path, 49);
             old.upsert_account(&account("work", "maya@example.test")).unwrap();
-            for (id, subject) in [("1", "Stayed"), ("2", "Moved"), ("3", "List")] {
-                ingest(&mut old, id, &mail().id(&format!("{id}@x")).subject(subject).build());
+            for (id, subject) in [(1, "Stayed"), (2, "Moved"), (3, "List")] {
+                historical_message(&old, id, subject);
             }
             old.conn.execute_batch("
                 UPDATE messages SET split = 'receipts' WHERE subject = 'Moved';

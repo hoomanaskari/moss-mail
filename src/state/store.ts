@@ -294,7 +294,7 @@ interface State {
   setReplyChoice(index: number): void;
   setReplyDraft(text: string): void;
   /** A new email, reply or forward. A reply opens the one you have half written there, unless `fresh`. */
-  compose(mode: ComposeMode, threadId?: string, fresh?: boolean): void;
+  compose(mode: ComposeMode, threadId?: string, fresh?: boolean, ready?: () => void): void;
   /** A new email filled in from a mail link (`mailto:`) a website, another app or an email opened. */
   composeFromLink(url: string): void;
   /** The Quick reply in the composer; `signatureId`, when given, is the signature you picked on it (null: none). */
@@ -1265,7 +1265,7 @@ export const useStore = create<State>()((set, get) => ({
   setReplyChoice: (replyChoice) => set({ replyChoice, replyDraft: undefined }),
   setReplyDraft: (replyDraft) => set({ replyDraft }),
 
-  compose: (mode, threadId, fresh) => {
+  compose: (mode, threadId, fresh, ready) => {
     const s = get();
     const thread = findThread(s, threadId ?? s.openThreadId ?? s.cursorId);
     if (mode === "new" || !thread) {
@@ -1301,41 +1301,68 @@ export const useStore = create<State>()((set, get) => ({
     // A reply where you have one half written opens it, wherever you wrote it.
     const mine = threadDraft(useDrafts.getState().drafts, thread.id);
     if (!fresh && mode !== "forward" && mine && mine.mode !== "forward" && mine.mode !== "new") return get().openDraft(mine.id);
-    const message = thread.messages[thread.messages.length - 1];
-    const account = accountFor(thread.accountId);
-    const others = (list: Person[]) => list.filter((x) => !isMine(x.email, [account]));
-    // Replying goes from the address the email came to, when you can send from it.
-    const { address: fromAddress, reason: fromReason } = replyFrom(thread, account);
-    const subject = stripRe(thread.fullSubject ?? thread.subject);
-    set({
-      view: "compose",
-      composedFrom: startedFrom(s),
-      sendError: undefined,
-      noSubjectAsked: false,
-      attachProblem: undefined,
-      openThreadId: thread.id,
-      draft: {
-        id: crypto.randomUUID(),
-        mode,
-        threadId: thread.id,
-        fromAccountId: thread.accountId,
-        ...(fromAddress && { fromAddress }),
-        ...(fromReason && { fromReason }),
-        to: mode === "forward" ? [] : mode === "reply-all" && message ? [thread.from, ...others(message.to)] : [thread.from],
-        cc: mode === "reply-all" && message ? others(message.cc) : [],
-        bcc: [],
-        subject: `${mode === "forward" ? "Fwd" : "Re"}: ${subject}`,
-        body: "",
-        bodyHtml: "",
-        fieldsOpen: true,
-        showCc: mode === "reply-all",
-        showBcc: false,
-        remindIfNoReply: false,
-        signatureId: signaturePick({ fromAccountId: thread.accountId, fromAddress, mode, threadId: thread.id }).id,
-        ...(mode === "forward" && message?.attachments.length && { attachments: forwardedFiles(message) }),
-      },
+    const begin = (thread: Thread) => {
+      const message = thread.messages[thread.messages.length - 1];
+      const account = accountFor(thread.accountId);
+      const targets = replyMessage(thread)?.replyTo;
+      const seen = new Set<string>();
+      const unique = (p: Person) => {
+        const key = p.email.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      };
+      const to = mode === "forward" ? [] : (targets?.length ? targets : [thread.from]).filter(unique);
+      const others = (list: Person[]) => list.filter((x) => !isMine(x.email, [account]) && unique(x));
+      if (mode === "reply-all" && message) to.push(...others(message.to));
+      // Replying goes from the address the email came to, when you can send from it.
+      const { address: fromAddress, reason: fromReason } = replyFrom(thread, account);
+      const subject = stripRe(thread.fullSubject ?? thread.subject);
+      set({
+        view: "compose",
+        composedFrom: startedFrom(s),
+        sendError: undefined,
+        noSubjectAsked: false,
+        attachProblem: undefined,
+        openThreadId: thread.id,
+        draft: {
+          id: crypto.randomUUID(),
+          mode,
+          threadId: thread.id,
+          fromAccountId: thread.accountId,
+          ...(fromAddress && { fromAddress }),
+          ...(fromReason && { fromReason }),
+          to,
+          cc: mode === "reply-all" && message ? others(message.cc) : [],
+          bcc: [],
+          subject: `${mode === "forward" ? "Fwd" : "Re"}: ${subject}`,
+          body: "",
+          bodyHtml: "",
+          fieldsOpen: true,
+          showCc: mode === "reply-all",
+          showBcc: false,
+          remindIfNoReply: false,
+          signatureId: signaturePick({ fromAccountId: thread.accountId, fromAddress, mode, threadId: thread.id }).id,
+          ...(mode === "forward" && message?.attachments.length && { attachments: forwardedFiles(message) }),
+        },
+      });
+      previewFiles(get().draft!.id, get().draft!.attachments ?? []);
+      ready?.();
+    };
+    if (mode === "forward" || (!thread.partial && replyMessage(thread)?.replyTo !== null)) return begin(thread);
+
+    // A list preview has no recipients. Mail stored before 0.1.10 may need a header fetch.
+    const spot = here();
+    return mail().thread(thread.id, true).catch(() => undefined).then((full) => {
+      const now = here();
+      if (now.view !== spot.view || now.openThreadId !== spot.openThreadId || now.cursorId !== spot.cursorId ||
+          get().replyDraft !== s.replyDraft || get().draft !== s.draft) return;
+      if (!full || full.partial || replyMessage(full)?.replyTo === null) {
+        set({ toast: { ...toast("Couldn’t check the reply address. Reconnect and try again."), problem: true, undo: false } });
+        return;
+      }
+      begin(full);
     });
-    previewFiles(get().draft!.id, get().draft!.attachments ?? []);
   },
 
   composeFromLink: (url) => {
@@ -1351,9 +1378,10 @@ export const useStore = create<State>()((set, get) => ({
     const thread = openThread(s);
     const text = s.replyDraft ?? thread?.replyOptions?.[s.replyChoice]?.draft;
     // Quick reply's words are a reply of their own, not a change to a draft you have there.
-    get().compose("reply", thread?.id, true);
-    if (text !== undefined) get().updateDraft({ body: text, bodyHtml: textToHtml(text), fieldsOpen: false });
-    if (signatureId !== undefined) get().updateDraft({ signatureId, signatureChosen: true });
+    get().compose("reply", thread?.id, true, () => {
+      if (text !== undefined) get().updateDraft({ body: text, bodyHtml: textToHtml(text), fieldsOpen: false });
+      if (signatureId !== undefined) get().updateDraft({ signatureId, signatureChosen: true });
+    });
   },
 
   updateDraft: (patch) =>
@@ -1474,10 +1502,11 @@ export const useStore = create<State>()((set, get) => ({
     const text = s.replyDraft ?? thread?.replyOptions?.[s.replyChoice]?.draft;
     if (!thread || !text?.trim()) return;
     const { view, history } = s;
-    get().compose("reply", thread.id, true);
-    get().updateDraft({ body: text, bodyHtml: textToHtml(text), ...(signatureId !== undefined && { signatureId, signatureChosen: true }) });
-    set({ view, history, replyDraft: undefined });
-    get().send();
+    get().compose("reply", thread.id, true, () => {
+      get().updateDraft({ body: text, bodyHtml: textToHtml(text), ...(signatureId !== undefined && { signatureId, signatureChosen: true }) });
+      set({ view, history, replyDraft: undefined });
+      get().send();
+    });
   },
 
   openDrafts: () => {
@@ -1576,6 +1605,11 @@ function heldBack(hold: string, draft: Draft, until: number) {
   }));
   // A reply to an email no list holds (one you started on your phone): it opens once it loads.
   if (answered && !listed) quietly(openIfStill(answered, here()));
+}
+
+/** The last message from the correspondent, even after a sent follow-up. */
+function replyMessage(thread: Thread) {
+  return [...thread.messages].reverse().find((m) => m.from.email.toLowerCase() === thread.from.email.toLowerCase());
 }
 
 /** Where you are: an email opens on its own only if you're still there, not after you moved on. */

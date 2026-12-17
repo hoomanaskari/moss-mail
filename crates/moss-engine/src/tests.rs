@@ -1883,6 +1883,48 @@ async fn older_sent_mail_comes_as_headers_only_once_plenty_is_in() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn reply_to_for_old_mail_without_a_message_id_checks_the_whole_original() {
+    let s = setup();
+    let bytes = String::from_utf8(raw("old@x", "No id", NOW)).unwrap()
+        .replace("Message-ID: <old@x>", "Reply-To: Alex <alex@example.org>").into_bytes();
+    s.fake.add(message("INBOX", 1, bytes.clone(), NOW));
+    s.gmail().await;
+    s.synced().await;
+    let m = s.message_with_subject("No id");
+    let db = rusqlite::Connection::open(s._dir.path().join("moss.db")).unwrap();
+    db.execute("UPDATE messages SET reply_to_json=NULL", []).unwrap();
+    let t = s.engine.thread_for_reply(&m.thread_id).await.unwrap();
+    assert_eq!(t.reply_targets()[0].email, "alex@example.org");
+    db.execute("UPDATE messages SET reply_to_json=NULL", []).unwrap();
+    db.execute("INSERT INTO message_raw(message_id, raw) VALUES (?1, ?2)", rusqlite::params![m.id, bytes]).unwrap();
+    s.fake.forget("INBOX", "1:1");
+    assert_eq!(s.engine.thread_for_reply(&m.thread_id).await.unwrap(), t);
+}
+
+#[tokio::test(start_paused = true)]
+async fn reply_to_is_recovered_once_for_pre_upgrade_mail() {
+    let s = setup();
+    let mut bytes = b"Reply-To: Alex <alex@example.org>\r\n".to_vec();
+    bytes.extend(raw("old@x", "Old booking", NOW));
+    s.fake.add(message("INBOX", 1, bytes, NOW));
+    s.gmail().await;
+    s.synced().await;
+    let m = s.message_with_subject("Old booking");
+    let db = rusqlite::Connection::open(s._dir.path().join("moss.db")).unwrap();
+    db.execute("UPDATE messages SET reply_to_json=NULL", []).unwrap();
+    let t = s.engine.thread_for_reply(&m.thread_id).await.unwrap();
+    assert_eq!(t.messages[0].reply_to.as_ref().unwrap()[0].email, "alex@example.org");
+    s.fake.forget("INBOX", "1:1");
+    assert_eq!(s.engine.thread_for_reply(&m.thread_id).await.unwrap(), t);
+    db.execute("UPDATE messages SET reply_to_json=NULL", []).unwrap();
+    assert!(s.engine.thread_for_reply(&m.thread_id).await.is_err());
+    // The same UID after a mailbox reset can point at an unrelated message.
+    s.inbox(1, "different@x", "Different booking", NOW);
+    assert!(s.engine.thread_for_reply(&m.thread_id).await.is_err());
+    assert!(s.engine.thread(&m.thread_id).unwrap().messages[0].reply_to.is_none());
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_headers_only_message_gets_its_body_when_opened() {
     let s = setup();
     s.sent_mail(sync::SENT_KEEP + 2);

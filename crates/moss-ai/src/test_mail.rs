@@ -31,6 +31,7 @@ pub fn message(id: &str, from: Person, at: i64, text: &str) -> Message {
     Message {
         id: id.into(),
         thread_id: "41".into(),
+        reply_to: Some(vec![]),
         from,
         to: vec![maya()],
         cc: vec![],

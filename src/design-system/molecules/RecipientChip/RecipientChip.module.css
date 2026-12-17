@@ -6,7 +6,9 @@
   padding: 3px 8px 3px 3px;
   border-radius: 16px;
   background: var(--raise);
-  white-space: nowrap;
+  max-width: 100%;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 
 .name {
@@ -31,4 +33,25 @@
 
 .external .name {
   color: var(--due);
+}
+
+.trigger,
+.copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.address {
+  -webkit-user-select: text;
+  user-select: text;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.copy {
+  font-size: 13px;
+  color: var(--ink-2);
 }
