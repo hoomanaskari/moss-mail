@@ -7,7 +7,7 @@ import { sentThreads as demoSent } from "../data/demo";
 import type { Thread } from "../data/types";
 import { isTauri } from "../lib/platform";
 import { mail, quietly } from "../services/mail";
-import { goTo, useStore } from "./store";
+import { currentMail, goTo, useStore } from "./store";
 
 interface SentState {
   threads: Thread[];
@@ -39,10 +39,11 @@ export function openSent() {
 
 /** Real mail: reads Sent from the engine, keeping the cursor where it can. */
 export async function loadSent() {
-  const threads = await mail().sentThreads();
-  useSent.setState((t) => {
-    const list = visibleSent(threads, useStore.getState().accountFilter);
-    return { threads, cursorId: list.some((x) => x.id === t.cursorId) ? t.cursorId : list[0]?.id };
+  return currentMail("sent", () => mail().sentThreads(), (threads) => {
+    useSent.setState((t) => {
+      const list = visibleSent(threads, useStore.getState().accountFilter);
+      return { threads, cursorId: list.some((x) => x.id === t.cursorId) ? t.cursorId : list[0]?.id };
+    });
   });
 }
 

@@ -98,6 +98,13 @@ impl Store {
         // else can put mail there, so whoever its From line names, it comes from you.
         let own_copy = role.as_deref() == Some(name(&MailboxRole::Sent).as_str()) || !content::on_server(&source.provider_id);
         if let Some(id) = known {
+            // A delayed fetch of a UID we already moved is neither a new
+            // location nor a restore. Never make it a target for later actions.
+            if tx.query_row("SELECT EXISTS (SELECT 1 FROM retired_locations
+                WHERE mailbox_id=?1 AND provider_id=?2 AND message_id=?3)",
+                params![mailbox_id, source.provider_id, id], |row| row.get::<_, bool>(0))? {
+                return existing(&tx, id);
+            }
             if own_copy {
                 tx.execute("UPDATE messages SET sender_verified = 1 WHERE id = ?1", [id])?;
             }
@@ -106,8 +113,11 @@ impl Store {
             // a delete, so open again.
             if locate(&tx, id, mailbox_id, &source.provider_id)? && inbox {
                 tx.execute(
-                    "UPDATE messages SET done = 0, done_at = NULL, deleted_from = NULL WHERE id = ?1",
-                    [id],
+                    "UPDATE messages SET done = 0, done_at = NULL, deleted_from = NULL WHERE id = ?1
+                     AND NOT EXISTS (SELECT 1 FROM pending_mail_targets p WHERE p.account_id=messages.account_id AND
+                        ((p.kind='archive' AND p.mailbox=?2 AND p.target=?3)
+                         OR (p.kind IN ('trash','untrash') AND p.target=messages.message_id)))",
+                    params![id, source.mailbox, source.provider_id],
                 )?;
             }
             let account = &source.account_id;

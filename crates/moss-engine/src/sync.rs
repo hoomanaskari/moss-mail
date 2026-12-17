@@ -284,6 +284,10 @@ impl Shared {
             if self.at_daily_limit(id)? {
                 return Ok(false);
             }
+            // Keep the provider snapshot and its application on the same
+            // side of a server mutation. Local actions can still queue while
+            // fetching and are protected by the store's pending targets.
+            let guard = self.mutation_guard(id).await;
             let batch = if shallow {
                 provider.fetch_since_shallow(mailbox, checkpoint.as_ref(), BATCH).await?
             } else {
@@ -330,6 +334,7 @@ impl Shared {
                     &SyncCheckpoint { cursor: Some(cursor), ..Default::default() },
                 )?;
             }
+            drop(guard);
             fetched += batch.messages.len();
             self.count_download(id, &batch.messages)?;
             if inbox {
@@ -363,6 +368,7 @@ impl Shared {
 
     /// Mail that left the Inbox in another app, on servers that don't report it.
     async fn reconcile(&self, id: &str, provider: &dyn Provider, inbox: &str) -> Result<()> {
+        let _guard = self.mutation_guard(id).await;
         let Some(on_server) = provider.all_ids(inbox).await? else {
             return Ok(());
         };

@@ -8,7 +8,7 @@ import { trashThreads as demoTrash } from "../data/demo";
 import type { Thread } from "../data/types";
 import { isTauri } from "../lib/platform";
 import { mail, quietly } from "../services/mail";
-import { goTo, reloadThreads, toast, useStore } from "./store";
+import { currentMail, trackMailWrite, goTo, reloadThreads, toast, useStore } from "./store";
 
 interface TrashState {
   threads: Thread[];
@@ -43,10 +43,11 @@ export function openTrash() {
 
 /** Real mail: reads Trash from the engine, keeping the cursor where it can. */
 export async function loadTrash() {
-  const threads = await mail().trashThreads();
-  useTrash.setState((t) => {
-    const list = visibleTrash(threads, useStore.getState().accountFilter);
-    return { threads, cursorId: list.some((x) => x.id === t.cursorId) ? t.cursorId : list[0]?.id };
+  return currentMail("trash", () => mail().trashThreads(), (threads) => {
+    useTrash.setState((t) => {
+      const list = visibleTrash(threads, useStore.getState().accountFilter);
+      return { threads, cursorId: list.some((x) => x.id === t.cursorId) ? t.cursorId : list[0]?.id };
+    });
   });
 }
 
@@ -88,8 +89,7 @@ export function restoreToInbox(id = trashCursor()) {
     toast: { ...toast("Back in your inbox"), undo: false },
   }));
   if (!mail().live) return;
-  mail()
-    .restoreToInbox(thread.id)
+  trackMailWrite(mail().restoreToInbox(thread.id))
     .then(
       () => quietly(reloadThreads()),
       (error: unknown) => {

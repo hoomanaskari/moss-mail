@@ -108,7 +108,9 @@ impl Store {
         Ok(self.conn.execute(
             "UPDATE messages SET read = ?4 WHERE id IN (SELECT l.message_id FROM message_locations l
              JOIN mailboxes b ON b.id = l.mailbox_id
-             WHERE b.account_id = ?1 AND b.name = ?2 AND l.provider_id = ?3)",
+             WHERE b.account_id = ?1 AND b.name = ?2 AND l.provider_id = ?3)
+             AND NOT EXISTS (SELECT 1 FROM pending_mail_targets p WHERE p.account_id=?1
+                 AND p.kind='seen' AND p.mailbox=?2 AND p.target=?3)",
             params![account_id, mailbox, provider_id, seen],
         )? > 0)
     }
@@ -163,9 +165,17 @@ impl Store {
                 tx.execute(
                     "UPDATE messages SET done_at = CASE WHEN done = 1 THEN coalesce(done_at, ?3) ELSE ?3 END,
                          done = 1, snoozed_until = NULL
-                     WHERE id = (SELECT message_id FROM message_locations WHERE mailbox_id = ?1 AND provider_id = ?2)",
+                     WHERE id = (SELECT message_id FROM message_locations WHERE mailbox_id = ?1 AND provider_id = ?2)
+                       AND NOT EXISTS (SELECT 1 FROM pending_mail_targets p WHERE p.account_id=messages.account_id
+                           AND p.kind IN ('unarchive','untrash') AND p.target=messages.message_id)",
                     params![mailbox_id, id, now],
                 )?;
+            }
+            if inbox && done_at.is_none() {
+                tx.execute(
+                    "INSERT OR REPLACE INTO retired_locations(mailbox_id,provider_id,message_id)
+                     SELECT mailbox_id,provider_id,message_id FROM message_locations
+                     WHERE mailbox_id=?1 AND provider_id=?2", params![mailbox_id, id])?;
             }
             removed += tx.execute(
                 "DELETE FROM message_locations WHERE mailbox_id = ?1 AND provider_id = ?2",
@@ -244,6 +254,74 @@ mod tests {
 
     fn at(mailbox: &str, provider_id: &str) -> MessageSource {
         MessageSource { mailbox: mailbox.into(), ..source(provider_id) }
+    }
+
+    #[test]
+    fn a_completed_move_survives_restart_without_hiding_a_real_return() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mail.sqlite");
+        let raw = mail().id("archive@x").build();
+        let mut store = Store::open(&path).unwrap();
+        store.upsert_account(&account("work", "maya@northwind.co")).unwrap();
+        inbox_role(&mut store);
+        let original = ingest(&mut store, "1:7", &raw);
+        store.mark_done(&original.thread_id, true, NOV_1).unwrap();
+        assert_eq!(store.forget_locations("work", "INBOX", &["1:7".into()]).unwrap(), 1);
+        drop(store);
+
+        let mut store = Store::open(&path).unwrap();
+        let stale = ingest(&mut store, "1:7", &raw);
+        assert_eq!(stale.thread_id, original.thread_id);
+        assert!(!stale.created);
+        assert!(store.thread_locations(&original.thread_id).unwrap().is_empty());
+        let archived = store.thread(&original.thread_id, NOV_1).unwrap().unwrap();
+        assert!(archived.summary.done);
+        assert_eq!(archived.summary.done_at, Some(NOV_1));
+
+        let restored = ingest(&mut store, "1:8", &raw);
+        assert_eq!(restored.thread_id, original.thread_id);
+        let open = store.thread(&original.thread_id, NOV_1).unwrap().unwrap();
+        assert!(!open.summary.done);
+        assert_eq!(open.summary.done_at, None);
+        assert_eq!(store.provider_ids("work", "INBOX").unwrap(), ["1:8"]);
+    }
+
+    #[test]
+    fn queued_updates_only_protect_the_target_and_the_field_being_saved() {
+        let mut store = store_with_work();
+        inbox_role(&mut store);
+        let first = ingest(&mut store, "1:1", &mail().id("one@x").subject("One").build());
+        let second = ingest(&mut store, "1:2", &mail().id("two@x").subject("Two").build());
+        let pending = store.queue_change("work",
+            r#"{"kind":"seen","mailbox":"INBOX","ids":["1:1"],"seen":false}"#, NOV_1).unwrap();
+        store.set_seen("work", "INBOX", "1:1", true).unwrap();
+        store.set_seen("work", "INBOX", "1:2", true).unwrap();
+        assert!(store.set_flagged("work", "INBOX", "1:1", true).unwrap());
+        let one = store.thread(&first.thread_id, NOV_1).unwrap().unwrap();
+        assert!(one.summary.unread);
+        assert!(one.summary.moved_by_you);
+        let two = store.thread(&second.thread_id, NOV_1).unwrap().unwrap();
+        assert!(!two.summary.unread);
+        assert!(store.drop_change(pending).unwrap());
+        assert!(store.set_seen("work", "INBOX", "1:1", true).unwrap());
+        assert!(!store.thread(&first.thread_id, NOV_1).unwrap().unwrap().summary.unread);
+    }
+
+    #[test]
+    fn a_vanished_batch_cannot_undo_a_pending_restore_or_protect_unrelated_mail() {
+        let mut store = store_with_work();
+        inbox_role(&mut store);
+        let restored = ingest(&mut store, "1:1", &mail().id("restore@x").subject("One").build());
+        let other = ingest(&mut store, "1:2", &mail().id("other@x").subject("Two").build());
+        store.delete_thread(&restored.thread_id).unwrap();
+        store.restore_thread(&restored.thread_id).unwrap();
+        store.queue_change("work",
+            r#"{"kind":"untrash","messageIds":["restore@x"],"toInbox":true}"#, NOV_1).unwrap();
+        let gone = ["1:1".into(), "1:2".into()];
+        assert_eq!(store.remove_from_mailbox("work", "INBOX", &gone, NOV_1).unwrap(), 2);
+        assert!(store.provider_ids("work", "INBOX").unwrap().is_empty());
+        assert!(!store.thread(&restored.thread_id, NOV_1).unwrap().unwrap().summary.done);
+        assert!(store.thread(&other.thread_id, NOV_1).unwrap().unwrap().summary.done);
     }
 
     #[test]

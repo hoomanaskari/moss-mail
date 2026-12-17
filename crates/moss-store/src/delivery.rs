@@ -705,6 +705,31 @@ mod tests {
     }
 
     #[test]
+    fn an_explicit_send_reminder_only_yields_to_a_later_archive() {
+        for archive_first in [true, false] {
+            let mut store = store_with_work();
+            let target = ingest(&mut store, "target", &mail().id("target@example.test").at(NOV_1).build());
+            let archive = |store: &mut Store| {
+                store.change_thread_with_changes(&target.thread_id, "work", crate::ThreadChange::Done(true),
+                    NOV_1, |_, _| Ok(vec![])).unwrap();
+            };
+            if archive_first { archive(&mut store); }
+            store.prepare_delivery("op", &draft("d1"), "{}", "sent", NOV_1).unwrap();
+            if !archive_first { archive(&mut store); }
+            store.upsert_mailbox(&moss_core::Mailbox { account_id: "work".into(), name: "Sent".into(),
+                role: Some(moss_core::MailboxRole::Sent) }).unwrap();
+            let sent = store.ingest(&mail().id("sent@example.test")
+                .from("Maya Ross <maya@northwind.co>").to("Daniel Okafor <daniel@northwind.co>")
+                .reply_to(&["target@example.test"]).at(NOV_1 + 1_000).build(),
+                &moss_core::MessageSource { mailbox: "Sent".into(), ..source("sent") }).unwrap();
+            store.claim_delivery("op").unwrap();
+            store.accept_delivery("op", b"accepted", "{}").unwrap();
+            assert_eq!(store.apply_delivery_reminder("op", &sent.thread_id, &sent.message_id, DAY, NOV_1).unwrap(), archive_first);
+            assert_eq!(store.thread(&target.thread_id, NOV_1).unwrap().unwrap().summary.done, !archive_first);
+        }
+    }
+
+    #[test]
     fn older_and_unrelated_snoozes_do_not_suppress_a_new_send_reminder() {
         let mut store = store_with_work();
         let target = ingest(&mut store, "target", &mail().id("target@example.test").subject("Target").at(NOV_1).build());

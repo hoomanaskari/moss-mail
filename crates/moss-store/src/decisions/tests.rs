@@ -382,3 +382,32 @@ fn the_decision_queue_reads_the_newest_mail_first_by_index() {
         assert!(plan.contains("SEARCH m USING INDEX messages_by_received_at (received_at>?)") && !plan.contains("TEMP B-TREE"), "{plan}");
     }
 }
+
+#[test]
+fn late_reminders_respect_done_before_or_after_the_sent_copy() {
+    for before in [true, false] {
+        let mut store = store_with_work();
+        let thread = ingest(&mut store, "1", &mail().id("q@x").at(NOV_1).build()).thread_id;
+        if before { store.mark_done(&thread, true, NOV_1 + 1).unwrap(); }
+        let copy = in_sent(&mut store, "2", &mail().id("y@x").from(MAYA).to(DANIEL).reply_to(&["q@x"]).at(NOV_1 + 2).build());
+        assert_eq!(copy.thread_id, thread);
+        if !before { store.mark_done(&thread, true, NOV_1 + 3).unwrap(); }
+        assert!(store.undecided(EXPECTS_REPLY, 0, 10, true).unwrap().is_empty());
+        assert!(!store.decide(pk(&store, "2"), EXPECTS_REPLY, &model(0.9, true, "123"), NOV_1 + 4).unwrap());
+
+        let summary = row(&store, &thread, NOV_1 + 5);
+        assert!(summary.done && summary.waiting.is_none());
+        assert!(store.remind_if_no_reply(&thread, true, DAY, NOV_1 + 6).unwrap());
+    }
+}
+
+#[test]
+fn late_reminder_cannot_reopen_after_a_new_reply_or_delete() {
+    for deleted in [true, false] {
+        let mut store = store_with_work();
+        let got = sent(&mut store, "1", "Lunch?", NOV_1);
+        if deleted { store.delete_thread(&got.thread_id).unwrap(); }
+        else { ingest(&mut store, "2", &mail().id("ans@x").reply_to(&["1@sent"]).at(NOV_1 + DAY).build()); }
+        assert!(!store.decide(pk(&store, "1"), EXPECTS_REPLY, &model(0.9, true, "123"), NOV_1).unwrap());
+    }
+}

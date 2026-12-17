@@ -1,7 +1,7 @@
 //! Versioned migrations. Each entry moves the schema up one version; `PRAGMA user_version`
 //! records how far a database has got. Never edit a shipped migration: add a new one.
 
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53];
 
 /// Accounts, mailboxes, threads, messages and their state, attachments, drafts, sync
 /// checkpoints and the keyword index.
@@ -1101,6 +1101,27 @@ CREATE TABLE recipient_picks (
 
 /// A null value marks older mail whose reply headers must be recovered on demand.
 const V52: &str = "ALTER TABLE messages ADD COLUMN reply_to_json TEXT;";
+
+/// A completed IMAP move retires the source UID (including UIDVALIDITY).
+/// A real return to the mailbox gets a different UID.
+const V53: &str = r#"
+CREATE TABLE retired_locations (
+    mailbox_id INTEGER NOT NULL REFERENCES mailboxes(id) ON DELETE CASCADE,
+    provider_id TEXT NOT NULL,
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    PRIMARY KEY (mailbox_id, provider_id)
+) WITHOUT ROWID;
+CREATE INDEX retired_by_message ON retired_locations(message_id);
+
+-- Project the durable queue by target. A damaged entry awaiting recovery
+-- must not stop unrelated incoming mail.
+CREATE VIEW pending_mail_targets AS
+SELECT q.account_id, json_extract(q.payload, '$.kind') AS kind,
+       json_extract(q.payload, '$.mailbox') AS mailbox, target.value AS target
+FROM (SELECT account_id, CASE WHEN json_valid(change) THEN change ELSE '{}' END AS payload
+      FROM outbox) q
+JOIN json_each(q.payload, CASE WHEN json_type(q.payload, '$.ids')='array' THEN '$.ids' ELSE '$.messageIds' END) target;
+"#;
 
 #[cfg(test)]
 mod tests {

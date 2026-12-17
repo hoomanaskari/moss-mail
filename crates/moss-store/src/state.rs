@@ -37,6 +37,11 @@ impl Store {
                 _ => CapturedDeletion { count: store.conn.query_row("SELECT count(*) FROM messages WHERE thread_id=?1", [id], |row| row.get::<_,i64>(0))? as u64, ..Default::default() },
             };
             if captured.count == 0 { return Ok(None); }
+            // Delivery snapshots this sequence before the Undo countdown.
+            // A later archive or delete also cancels the pending reminder.
+            if matches!(action, ThreadChange::Done(true) | ThreadChange::Delete) {
+                store.conn.execute("INSERT OR REPLACE INTO snooze_edits (thread_id) VALUES (?1)", [id])?;
+            }
             match action {
                 ThreadChange::Done(done) => store.mark_done(thread_id, done, now)?,
                 ThreadChange::Read(read) => store.mark_read(thread_id, read)?,

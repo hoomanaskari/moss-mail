@@ -42,7 +42,9 @@ impl Store {
         Ok(self.conn.execute(
             "UPDATE messages SET forwarded = ?4 WHERE id IN (SELECT l.message_id FROM message_locations l
              JOIN mailboxes b ON b.id = l.mailbox_id
-             WHERE b.account_id = ?1 AND b.name = ?2 AND l.provider_id = ?3)",
+             WHERE b.account_id = ?1 AND b.name = ?2 AND l.provider_id = ?3)
+             AND NOT EXISTS (SELECT 1 FROM pending_mail_targets p WHERE p.account_id=?1
+                 AND p.kind='forwarded' AND p.mailbox=?2 AND p.target=?3)",
             params![account_id, mailbox, provider_id, forwarded],
         )? > 0)
     }

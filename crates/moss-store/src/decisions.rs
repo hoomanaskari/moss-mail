@@ -78,6 +78,20 @@ pub struct Undecided {
     pub known: bool,
 }
 
+// A sent copy starts Done without a timestamp. An explicit archive can precede
+// that copy, so check the rest of the conversation too. New incoming mail
+// opens the conversation again.
+const REMINDABLE: &str = "m.from_me = 1 AND m.to_json <> '[]'
+    AND m.deleted_from IS NULL AND m.blocked = 0 AND m.done_at IS NULL
+    AND (EXISTS (SELECT 1 FROM messages x WHERE x.thread_id=m.thread_id AND x.done=0 AND x.deleted_from IS NULL)
+         OR NOT EXISTS (SELECT 1 FROM messages x WHERE x.thread_id=m.thread_id AND (x.done_at IS NOT NULL OR x.deleted_from IS NOT NULL OR x.blocked=1)))";
+
+fn can_remind(conn: &rusqlite::Connection, message: i64) -> Result<bool> {
+    Ok(conn.query_row(&format!("SELECT EXISTS (SELECT 1 FROM messages m WHERE m.id=?1 AND {REMINDABLE}
+        AND m.id=(SELECT id FROM messages WHERE thread_id=m.thread_id ORDER BY sent_at DESC,id DESC LIMIT 1))"),
+        [message], |row| row.get(0))?)
+}
+
 /// Which messages each question is about: the latest message in its thread, and for mail
 /// from other people, open in the list.
 fn about(question: &str) -> Option<&'static str> {
@@ -89,8 +103,7 @@ fn about(question: &str) -> Option<&'static str> {
         SPLIT => "m.split IN ('important', 'other', 'receipts', 'newsletters') AND m.from_me = 0 AND m.done = 0
                   AND (SELECT moved_to FROM threads WHERE id = m.thread_id) IS NULL",
         DEADLINE => "m.split IN ('important', 'receipts') AND m.from_me = 0 AND m.done = 0",
-        // Sent mail is stored done; a thread you marked done can still wait on an answer.
-        EXPECTS_REPLY => "m.from_me = 1 AND m.to_json <> '[]'",
+        EXPECTS_REPLY => REMINDABLE,
         _ => return None,
     })
 }
@@ -155,6 +168,8 @@ impl Store {
     /// message yourself. Returns whether anything in the list changed.
     pub fn decide(&mut self, message_id: i64, question: &str, decision: &Decision, now: i64) -> Result<bool> {
         let tx = self.conn.transaction()?;
+        // The model may have been running when the user acted or a reply arrived.
+        if question == EXPECTS_REPLY && !can_remind(&tx, message_id)? { return Ok(false); }
         let saved = tx.execute(
             "INSERT INTO ai_decisions (message_id, question, yes, source, acted, value, evidence, decided_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
@@ -271,7 +286,7 @@ impl Store {
             if message != crate::codec::parse_id(expected) { return Ok(false); }
             let chosen: bool = self.conn.query_row(
                 "SELECT EXISTS (SELECT 1 FROM messages WHERE id = ?1 AND
-                    (done_at IS NOT NULL OR EXISTS (SELECT 1 FROM ai_decisions
+                    (done_at IS NOT NULL OR deleted_from IS NOT NULL OR blocked=1 OR EXISTS (SELECT 1 FROM ai_decisions
                      WHERE message_id = ?1 AND question = ?2 AND source = 'you')))",
                 params![message, EXPECTS_REPLY], |row| row.get(0))?;
             if chosen { return Ok(false); }

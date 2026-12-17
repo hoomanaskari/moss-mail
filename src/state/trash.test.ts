@@ -145,3 +145,22 @@ describe("Trash", () => {
     });
   });
 });
+
+it("sync during restore keeps the email out of Trash and in the inbox", async () => {
+  let finish!: () => void;
+  const { backend } = fakeMail({
+    restoreToInbox: vi.fn(() => new Promise<void>(resolve => { finish = resolve; })),
+    trashThreads: vi.fn(async () => deleted()),
+  });
+  restoreToInbox("x");
+  const sync = loadTrash();
+  await flush();
+  const during = t().threads.map(t => t.id);
+  vi.mocked(backend.trashThreads).mockResolvedValue(deleted().slice(1));
+  vi.mocked(backend.threads).mockResolvedValue([thread("x")]);
+  finish();
+  await sync;
+  await flush();
+  expect(during).toEqual(["y", "z"]);
+  expect(s().threads[0].id).toBe("x");
+});

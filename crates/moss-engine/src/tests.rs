@@ -5012,3 +5012,67 @@ async fn a_panic_while_one_of_the_engines_locks_was_held_breaks_nothing_until_re
     assert!(!shared.discovery_due("gmail"), "marked as started");
     s.engine.shared.stop_worker("gmail");
 }
+
+#[tokio::test(start_paused = true)]
+async fn sync_preserves_queued_mailbox_choices() {
+    let s = setup();
+    s.inbox(1, "a@x", "Budget", NOW);
+    s.inbox(2, "b@x", "Plans", NOW);
+    s.gmail().await;
+    s.synced().await;
+    let budget = s.thread_id("Budget");
+    let plans = s.thread_id("Plans");
+    s.engine.shared.store().queue_change("gmail", "invalid", NOW).unwrap();
+    s.engine.mark_done(&budget).unwrap();
+    s.engine.mark_read(&plans, true).unwrap();
+    s.fake.reset_next();
+    s.fake.update_flags(FlagUpdate { provider_id: "1:2".into(), flags: Flags::default(), labels: vec![] });
+    s.engine.shared.pass("gmail", false).await.unwrap();
+    assert_eq!(s.subjects(), ["Plans"]);
+    assert!(!s.engine.thread(&plans).unwrap().summary.unread);
+    s.engine.mark_not_done(&budget).unwrap();
+    s.fake.set_all_ids("INBOX", &["1:2"]);
+    s.engine.shared.pass("gmail", false).await.unwrap();
+    assert!(!s.engine.thread(&budget).unwrap().summary.done);
+}
+
+#[tokio::test(start_paused = true)]
+async fn forwarding_then_archiving_during_sync_keeps_the_original_done() {
+    let s = setup();
+    s.inbox(1, "q4@x", "Q4 budget", NOW - DAY);
+    s.gmail().await;
+    s.synced().await;
+    let id = s.thread_id("Q4 budget");
+    let draft = Draft { mode: ComposeMode::Forward, thread_id: Some(id.clone()), ..saved_with("forward", vec![]) };
+    assert!(s.engine.prepare_send("held", &draft, &forward(&id)).await.unwrap());
+    s.engine.mark_done(&id).unwrap();
+    let sent = s.engine.submit_send("held").await.unwrap();
+    settle().await;
+    assert_ne!(id, sent);
+    s.fake.reset_next();
+    s.engine.shared.pass("gmail", false).await.unwrap();
+    assert!(s.engine.thread(&id).unwrap().summary.done);
+    assert!(s.engine.thread(&id).unwrap().messages[0].forwarded);
+}
+
+#[tokio::test(start_paused = true)]
+async fn sync_preserves_queued_flags_and_trash() {
+    let s = setup();
+    s.inbox(1, "a@x", "Budget", NOW);
+    s.inbox(2, "b@x", "Plans", NOW);
+    s.gmail().await;
+    s.synced().await;
+    let budget = s.thread_id("Budget");
+    let plans = s.thread_id("Plans");
+    s.engine.shared.store().queue_change("gmail", "invalid", NOW).unwrap();
+    s.engine.delete_thread(&budget).unwrap();
+    s.engine.move_thread(&plans, Some(moss_core::SplitId::Important)).unwrap();
+    s.engine.send(forward(&plans)).await.unwrap();
+    s.fake.reset_next();
+    s.fake.update_flags(FlagUpdate { provider_id: "1:2".into(), flags: Flags::default(), labels: vec![] });
+    s.engine.shared.pass("gmail", false).await.unwrap();
+    let thread = s.engine.thread(&plans).unwrap();
+    assert!(thread.summary.moved_by_you);
+    assert!(thread.messages[0].forwarded);
+    assert_eq!(s.engine.trash_threads(None, 10).unwrap()[0].id, budget);
+}

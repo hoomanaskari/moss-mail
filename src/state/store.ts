@@ -1718,47 +1718,76 @@ function unsend(step: SendStep) {
 
 /** Real mail: reads the Done list from the engine. What it says is done leaves the inbox list. */
 export async function loadDone() {
-  const fresh = await current(() => mail().doneThreads());
-  const done = new Set(fresh.map((t) => t.id));
-  const reading = openThread(useStore.getState());
-  useStore.setState((s) => {
-    const doneThreads = merge(fresh, s.doneThreads, s.openThreadId);
-    const list = visibleDone({ ...s, doneThreads });
-    return {
-      doneThreads,
-      threads: s.threads.filter((t) => !done.has(t.id)),
-      doneCursorId: list.some((t) => t.id === s.doneCursorId) ? s.doneCursorId : list[0]?.id,
-    };
+  return currentMail("doneThreads", () => mail().doneThreads(), (fresh) => {
+    const done = new Set(fresh.map((t) => t.id));
+    const reading = openThread(useStore.getState());
+    useStore.setState((s) => {
+      const doneThreads = merge(fresh, s.doneThreads, s.openThreadId);
+      const list = visibleDone({ ...s, doneThreads });
+      return {
+        doneThreads,
+        threads: s.threads.filter((t) => !done.has(t.id)),
+        doneCursorId: list.some((t) => t.id === s.doneCursorId) ? s.doneCursorId : list[0]?.id,
+      };
+    });
+    loadNewMessage(reading);
   });
-  loadNewMessage(reading);
 }
 
 /** Real mail: reads the Blocked list from the engine. What it says is blocked leaves the inbox list. */
 export async function loadBlocked() {
-  const fresh = await current(() => mail().blockedThreads());
-  const blocked = new Set(fresh.map((t) => t.id));
-  const reading = openThread(useStore.getState());
-  useStore.setState((s) => {
-    const blockedThreads = merge(fresh, s.blockedThreads, s.openThreadId);
-    const list = visibleBlocked({ ...s, blockedThreads });
-    return {
-      blockedThreads,
-      threads: s.threads.filter((t) => !blocked.has(t.id)),
-      blockedCursorId: list.some((t) => t.id === s.blockedCursorId) ? s.blockedCursorId : list[0]?.id,
-    };
+  return currentMail("blockedThreads", () => mail().blockedThreads(), (fresh) => {
+    const blocked = new Set(fresh.map((t) => t.id));
+    const reading = openThread(useStore.getState());
+    useStore.setState((s) => {
+      const blockedThreads = merge(fresh, s.blockedThreads, s.openThreadId);
+      const list = visibleBlocked({ ...s, blockedThreads });
+      return {
+        blockedThreads,
+        threads: s.threads.filter((t) => !blocked.has(t.id)),
+        blockedCursorId: list.some((t) => t.id === s.blockedCursorId) ? s.blockedCursorId : list[0]?.id,
+      };
+    });
+    loadNewMessage(reading);
   });
-  loadNewMessage(reading);
 }
 
 /** Changes made on screen so far. A read of the engine that started before the latest one is out of date. */
 let changes = 0;
+let readStatusVersion = 0;
 
-/** Reads from the engine, and reads again if you changed something meanwhile, so it can't undo that on screen. */
-async function current<T>(read: () => Promise<T>): Promise<T> {
-  for (;;) {
-    const at = changes;
-    const value = await read();
-    if (at === changes) return value;
+// Local writes finish when SQLite commits, even if provider delivery is offline.
+const writes = new Set<Promise<unknown>>();
+const reads = new Map<string, symbol>();
+
+export function trackMailWrite<T>(write: Promise<T>) {
+  changes++;
+  writes.add(write);
+  const finished = () => writes.delete(write);
+  void write.then(finished, finished);
+  return write;
+}
+
+/** Only the newest request for a list or conversation may publish its result.
+ * Recheck after local writes, including ones started while the read was running. */
+export async function currentMail<T>(key: string, read: () => Promise<T>, apply: (value: T) => void) {
+  const request = Symbol();
+  reads.set(key, request);
+  try {
+    for (;;) {
+      while (writes.size) await Promise.allSettled(writes);
+      if (reads.get(key) !== request) return;
+      const at = changes;
+      const status = readStatusVersion;
+      const value = await read();
+      if (reads.get(key) !== request) return;
+      // Full messages take the current row's unread state. Lists own that state.
+      if (at !== changes || (status !== readStatusVersion && !key.startsWith("thread:"))) continue;
+      apply(value);
+      return;
+    }
+  } finally {
+    if (reads.get(key) === request) reads.delete(key);
   }
 }
 
@@ -1783,17 +1812,18 @@ function merge(fresh: Thread[], old: Thread[], openId: string | undefined): Thre
 /** Real mail: reads the open threads again, keeping the cursor where it was: on its thread, or
  * on the one that took its place when it's gone. */
 export async function reloadThreads() {
-  const fresh = await current(() => mail().threads());
-  const open = new Set(fresh.map((t) => t.id));
-  const reading = openThread(useStore.getState());
-  useStore.setState((s) => {
-    const threads = merge(fresh, s.threads, s.openThreadId);
-    const list = visibleThreads({ ...s, threads });
-    const was = Math.max(0, visibleThreads(s).findIndex((t) => t.id === s.cursorId));
-    const cursorId = list.some((t) => t.id === s.cursorId) ? s.cursorId : list[Math.min(was, list.length - 1)]?.id;
-    return { threads, cursorId, doneThreads: s.doneThreads.filter((t) => !open.has(t.id)) };
+  return currentMail("threads", () => mail().threads(), (fresh) => {
+    const open = new Set(fresh.map((t) => t.id));
+    const reading = openThread(useStore.getState());
+    useStore.setState((s) => {
+      const threads = merge(fresh, s.threads, s.openThreadId);
+      const list = visibleThreads({ ...s, threads });
+      const was = Math.max(0, visibleThreads(s).findIndex((t) => t.id === s.cursorId));
+      const cursorId = list.some((t) => t.id === s.cursorId) ? s.cursorId : list[Math.min(was, list.length - 1)]?.id;
+      return { threads, cursorId, doneThreads: s.doneThreads.filter((t) => !open.has(t.id)) };
+    });
+    loadNewMessage(reading);
   });
-  loadNewMessage(reading);
 }
 
 /** The email you're reading, as it was before a list was read again: a new message in it loads in full. */
@@ -1807,10 +1837,9 @@ function loadNewMessage(reading: Thread | undefined) {
  * are read again once it answers; if it refused, that puts the email back, and a note says so.
  */
 function settle(change: Promise<unknown>, threadId: string) {
-  changes++;
   if (!mail().live) return quietly(change);
   const reload = () => Promise.all([reloadThreads(), loadDone(), loadBlocked()]);
-  change.then(
+  trackMailWrite(change).then(
     () => quietly(reload()),
     (error: unknown) => {
       console.warn("Moss:", error);
@@ -1830,10 +1859,10 @@ function settle(change: Promise<unknown>, threadId: string) {
  */
 function opened(id: string) {
   const thread = openThread({ ...useStore.getState(), openThreadId: id });
+  if (mail().live) saveUnread(id, false);
   if (thread?.partial) quietly(loadThread(id));
   else if (thread) latestPreviews(thread);
   if (!mail().live) return setUnread(id, false);
-  saveUnread(id, false);
   if (thread?.section === "reply" && thread.ask === undefined) void writeAsk(id);
 }
 
@@ -1848,24 +1877,28 @@ function movedOn(before: Pick<State, "view" | "openThreadId">) {
  * Read changes the engine hasn't saved yet, by thread: whether it is unread. A list or thread
  * read from the engine before then is older than the screen, so these win over it.
  */
-const savingUnread = new Map<string, boolean>();
+const savingUnread = new Map<string, { unread: boolean }>();
 
 /** What the screen says until the engine has saved it. */
 function unsaved(t: Thread): Thread {
-  const unread = savingUnread.get(t.id);
+  const unread = savingUnread.get(t.id)?.unread;
   return unread === undefined ? t : { ...t, unread };
 }
 
 /** Marks a thread unread or read at once, then tells the engine. */
 function saveUnread(id: string, unread: boolean) {
   setUnread(id, unread);
-  savingUnread.set(id, unread);
-  changes++;
+  const pending = { unread };
+  savingUnread.set(id, pending);
+  readStatusVersion++;
   quietly(
     mail()
       .markRead(id, !unread)
       .finally(() => {
-        if (savingUnread.get(id) === unread) savingUnread.delete(id);
+        if (savingUnread.get(id) === pending) {
+          savingUnread.delete(id);
+          readStatusVersion++;
+        }
       }),
   );
 }
@@ -1894,20 +1927,23 @@ async function writeAsk(id: string) {
 
 /** Replaces a thread's preview with all its messages, fetching bodies and images that are still on the server. */
 export async function loadThread(id: string) {
-  const first = await mail().thread(id);
-  const shallow = first?.messages.filter((m) => m.headersOnly || m.imagesMissing) ?? [];
-  let filled = false;
-  for (const m of shallow) filled = (await mail().loadMessage(m.id)) || filled;
-  const loaded = filled ? await mail().thread(id) : first;
-  if (!loaded) return;
-  const full = unsaved(loaded);
-  useStore.setState((s) => ({
-    threads: s.threads.map((t) => (t.id === id ? { ...full, ...(t.ask && { ask: t.ask }) } : t)),
-    doneThreads: s.doneThreads.map((t) => (t.id === id ? { ...full, doneAt: t.doneAt } : t)),
-    blockedThreads: s.blockedThreads.map((t) => (t.id === id ? full : t)),
-    foundThreads: s.foundThreads.map((t) => (t.id === id ? full : t)),
-  }));
-  latestPreviews(full);
+  return currentMail(`thread:${id}`, async () => {
+    const first = await mail().thread(id);
+    const shallow = first?.messages.filter((m) => m.headersOnly || m.imagesMissing) ?? [];
+    let filled = false;
+    for (const m of shallow) filled = (await mail().loadMessage(m.id)) || filled;
+    return filled ? await mail().thread(id) : first;
+  }, (loaded) => {
+    if (!loaded) return;
+    const full = unsaved({ ...loaded, unread: findThread(useStore.getState(), id)?.unread });
+    useStore.setState((s) => ({
+      threads: s.threads.map((t) => (t.id === id ? { ...full, ...(t.ask && { ask: t.ask }) } : t)),
+      doneThreads: s.doneThreads.map((t) => (t.id === id ? { ...full, doneAt: t.doneAt } : t)),
+      blockedThreads: s.blockedThreads.map((t) => (t.id === id ? full : t)),
+      foundThreads: s.foundThreads.map((t) => (t.id === id ? full : t)),
+    }));
+    latestPreviews(full);
+  });
 }
 
 /** Thumbnails for the files of the message a thread shows. */
@@ -1953,7 +1989,8 @@ function changeAccount(id: string, change: (a: Account) => Account, save: () => 
   const replace = (account: Account) => useStore.setState((s) => ({ accounts: s.accounts.map((a) => (a.id === id ? account : a)) }));
   replace(change(before));
   const lists = () => mail().live && reload && quietly(Promise.all([reloadThreads(), loadDone(), loadBlocked()]));
-  return save().then(
+  const write = save();
+  return (reload ? trackMailWrite(write) : write).then(
     (saved) => {
       if (saved) replace(saved);
       lists();

@@ -1452,6 +1452,40 @@ describe("with real mail", () => {
     expect(s().threads.find((t) => t.id === "a")?.unread).toBe(false);
   });
 
+  it("three quick toggles keep the last write even when it matches the first", async () => {
+    const saves: (() => void)[] = [];
+    fakeMail({
+      markRead: vi.fn(() => new Promise<void>(resolve => saves.push(resolve))),
+      threads: vi.fn(async () => [thread("a", { unread: false })]),
+    });
+    for (let i = 0; i < 3; i++) s().toggleRead("a");
+    saves[0]();
+    await flush();
+    await reloadThreads();
+    const during = s().threads[0].unread;
+    saves[1]();
+    saves[2]();
+    await flush();
+    expect(during).toBe(true);
+  });
+
+  it("a read status saved while the inbox is loading invalidates the old result", async () => {
+    let finish!: (value: Thread[]) => void;
+    let saved!: () => void;
+    const { backend } = fakeMail({
+      markRead: vi.fn(() => new Promise<void>(resolve => { saved = resolve; })),
+      threads: vi.fn(async () => [thread("a", { unread: true })]),
+    });
+    s().toggleRead("a");
+    vi.mocked(backend.threads).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const sync = reloadThreads();
+    saved();
+    await flush();
+    finish([thread("a", { unread: false })]);
+    await sync;
+    expect(s().threads[0].unread).toBe(true);
+  });
+
   it("when U is pressed twice, the first save finishing doesn't undo the second on a reload", async () => {
     const saves: (() => void)[] = [];
     const { backend } = fakeMail({ markRead: vi.fn(() => new Promise<void>((r) => saves.push(r))) });
@@ -1838,14 +1872,43 @@ describe("with real mail, the mail engine has the last word", () => {
     warn.mockRestore();
   });
 
+  it("sync during a pending archive cannot put the conversation back", async () => {
+    let finish!: () => void;
+    const { backend } = fakeMail({
+      markDone: vi.fn(() => new Promise<void>((resolve) => { finish = resolve; })),
+      threads: vi.fn(async () => [thread("a"), thread("b")]),
+    });
+    s().markDone("a");
+    const sync = reloadThreads();
+    await tick();
+    const during = s().threads.map(t => t.id);
+    vi.mocked(backend.threads).mockResolvedValue([thread("b")]);
+    finish();
+    await sync;
+    await tick();
+    expect(during).toEqual(["b"]);
+    expect(s().threads.map(t => t.id)).toEqual(["b"]);
+  });
+
+  it("an older refresh finishing last cannot replace newer mail", async () => {
+    let finish!: (value: Thread[]) => void;
+    const { backend } = fakeMail({ threads: vi.fn(async () => [thread("b")]) });
+    vi.mocked(backend.threads).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const slow = reloadThreads();
+    await reloadThreads();
+    finish([thread("a")]);
+    await slow;
+    expect(s().threads.map(t => t.id)).toEqual(["b"]);
+  });
+
   it("a list read that started before a change is read again, so the email doesn't come back", async () => {
     let answer: (t: Thread[]) => void = () => {};
-    // The engine is still saving the done, so only the read that started first can bring it back.
-    const { backend } = fakeMail({ markDone: vi.fn(() => new Promise<void>(() => {})) });
+    const { backend } = fakeMail();
     vi.mocked(backend.threads).mockImplementationOnce(() => new Promise<Thread[]>((r) => (answer = r)));
     vi.mocked(backend.threads).mockResolvedValue([thread("b")]);
     const reload = reloadThreads();
     s().markDone("a");
+    await tick();
     answer([thread("a"), thread("b")]);
     await reload;
     expect(s().threads.map((t) => t.id)).toEqual(["b"]);
