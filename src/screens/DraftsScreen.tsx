@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useListScroll } from "../state/useListScroll";
+import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { HardDrive, PenLine, Smartphone } from "lucide-react";
 import { PageTitle } from "../design-system/atoms";
@@ -47,10 +48,7 @@ export function DraftsScreen() {
   const list = visibleDrafts(drafts, s.accountFilter);
   const now = Date.now();
 
-  const selectedRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    selectedRef.current?.scrollIntoView({ block: "nearest" });
-  }, [cursorId]);
+  const { listRef, selectedRef } = useListScroll("drafts", cursorId);
 
   useScreenKeys((k, event) => {
     if (event.target instanceof HTMLElement && event.target.closest("button, input, select, textarea, a, [contenteditable]")) return;
@@ -97,7 +95,7 @@ export function DraftsScreen() {
             ? "Drafts save as you type, and show on your phone too. Sending one removes it."
             : "Drafts are saved on this Mac as you type. Sending one removes it from here."}
         </Notice>
-        <div className={styles.list} role="listbox" aria-label="Drafts">
+        <div ref={listRef} className={styles.list} role="listbox" aria-label="Drafts">
           {!list.length && (
             <EmptyState
               icon={PenLine}

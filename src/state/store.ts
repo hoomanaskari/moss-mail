@@ -210,7 +210,7 @@ interface State {
   /** Rename or recolour an account. */
   updateAccount(id: string, patch: Partial<Pick<Account, "name" | "letter" | "color">>): void;
   /** Move an account one place earlier (-1) or later (1) in the account row. */
-  moveAccount(id: string, step: 1 | -1): void;
+  moveAccount(id: string, step: number): void;
   /** Forget an account and its mail on this device. Nothing changes on the server. */
   /** With `discardServerChanges`, removes it although that many server changes will be lost. */
   removeAccount(id: string, discardServerChanges?: number): Promise<boolean>;
@@ -681,7 +681,7 @@ export const useStore = create<State>()((set, get) => ({
     const i = accounts.findIndex((a) => a.id === id);
     const j = i + step;
     if (i < 0 || j < 0 || j >= accounts.length) return;
-    [accounts[i], accounts[j]] = [accounts[j], accounts[i]];
+    accounts.splice(j, 0, accounts.splice(i, 1)[0]);
     set({ accounts });
     quietly(mail().reorderAccounts(accounts.map((a) => a.id)));
   },

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useListScroll } from "../state/useListScroll";
 import { useShallow } from "zustand/react/shallow";
 import { Trash2 } from "lucide-react";
 import { PageTitle, SectionLabel } from "../design-system/atoms";
@@ -39,10 +39,7 @@ export function TrashScreen() {
   const list = visibleTrash(threads, s.accountFilter);
   const groups = doneGroups(list, Date.now(), (t) => t.lastMessageAt);
 
-  const selectedRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    selectedRef.current?.scrollIntoView({ block: "nearest" });
-  }, [cursorId]);
+  const { listRef, selectedRef } = useListScroll("trash", cursorId);
 
   useScreenKeys((k) => {
     if (k.key === "escape") return s.leave(), true;
@@ -70,7 +67,7 @@ export function TrashScreen() {
         <Notice variant="plain" icon={Trash2}>
           Deleted emails wait in each account’s Trash folder until your provider empties it. E puts one back in your inbox.
         </Notice>
-        <div className={styles.list} role="listbox" aria-label="Trash">
+        <div ref={listRef} className={styles.list} role="listbox" aria-label="Trash">
           {!list.length && (
             <EmptyState
               icon={Trash2}

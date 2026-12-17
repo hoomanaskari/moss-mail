@@ -16,6 +16,7 @@ export function AccountsSection() {
   const accounts = useStore((s) => s.accounts);
   const problems = useSync((s) => s.problems);
   const { updateAccount, moveAccount, removeAccount, openAddAccount } = useStore.getState();
+  const [drag, setDrag] = useState<{ id: string; target: number }>();
   const [selectedId, setSelectedId] = useState(accounts[0]?.id);
   const [confirmingId, setConfirmingId] = useState<string>();
   const removals = useStore((s) => s.accountRemovals);
@@ -84,10 +85,40 @@ export function AccountsSection() {
                 role="option"
                 aria-selected={on}
                 selected={on}
-                className={styles.row}
+                className={cx(styles.row, drag?.target === i && i !== index && (i < index ? styles.before : styles.after))}
                 onClick={() => select(a.id)}
               >
-                <Icon icon={GripVertical} size={16} tone="ink-3" />
+                <span
+                  className={styles.grip}
+                  title="Drag to reorder"
+                  onPointerDown={(event) => {
+                    if (event.button !== 0) return;
+                    event.preventDefault();
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    select(a.id);
+                    setDrag({ id: a.id, target: i });
+                  }}
+                  onPointerMove={(event) => {
+                    if (drag?.id !== a.id) return;
+                    const rows = event.currentTarget.closest('[role="listbox"]')!.children;
+                    let target = i;
+                    Array.from(rows).forEach((row, j) => {
+                      const { top, height } = row.getBoundingClientRect();
+                      const middle = top + height / 2;
+                      if (j < target && event.clientY < middle) target = j;
+                      if (j > i && event.clientY > middle) target = j;
+                    });
+                    setDrag({ id: a.id, target });
+                  }}
+                  onPointerUp={() => {
+                    if (drag?.id === a.id && drag.target !== i) moveAccount(a.id, drag.target - i);
+                    setDrag(undefined);
+                  }}
+                  onPointerCancel={() => setDrag(undefined)}
+                  onLostPointerCapture={() => setDrag(undefined)}
+                >
+                  <Icon icon={GripVertical} size={16} tone="ink-3" />
+                </span>
                 <AccountBadge letter={a.letter} color={a.color} size={28} />
                 <div className={shared.text}>
                   <span className={shared.name}>{a.name}</span>

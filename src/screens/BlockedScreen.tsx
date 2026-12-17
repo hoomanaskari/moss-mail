@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useListScroll } from "../state/useListScroll";
 import { useShallow } from "zustand/react/shallow";
 import { FolderLock, ShieldCheck } from "lucide-react";
 import { PageTitle, SectionLabel } from "../design-system/atoms";
@@ -40,10 +40,7 @@ export function BlockedScreen() {
   const groups = doneGroups(list, Date.now(), (t) => t.lastMessageAt);
   const cursorId = s.blockedCursorId;
 
-  const selectedRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    selectedRef.current?.scrollIntoView({ block: "nearest" });
-  }, [cursorId]);
+  const { listRef, selectedRef } = useListScroll("blocked", cursorId);
 
   useScreenKeys((k) => {
     if (k.key === "escape") return s.leave(), true;
@@ -71,7 +68,7 @@ export function BlockedScreen() {
         <Notice variant="plain" icon={FolderLock}>
           Blocked mail waits in each account’s Blocked folder. U unblocks the sender and moves their mail back to your inbox.
         </Notice>
-        <div className={styles.list} role="listbox" aria-label="Blocked">
+        <div ref={listRef} className={styles.list} role="listbox" aria-label="Blocked">
           {!list.length && (
             <EmptyState
               icon={ShieldCheck}

@@ -1,3 +1,4 @@
+import { useListPosition } from "../../../state/useListScroll";
 import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import type { Account, AccountColor, Section, Thread } from "../../../data/types";
 import { SectionLabel } from "../../atoms";
@@ -77,7 +78,7 @@ const Row = memo(function Row({ thread: t, letter, color, selected, position, se
 
 /** The inbox list, grouped into "Needs your reply", "For your info" and "Coming back later". */
 export function ThreadList({ threads, accountOf, cursorId, empty, grouped = true, onOpen, onDone, onLater, onReply, onDelete, onBlock, onMove }: ThreadListProps) {
-  const listRef = useRef<HTMLDivElement>(null);
+  const { listRef, restored } = useListPosition("inbox");
   const rowRef = useRef<HTMLDivElement>(null);
   const laterRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLDivElement>(null);
@@ -132,7 +133,8 @@ export function ThreadList({ threads, accountOf, cursorId, empty, grouped = true
   }, [windowed]);
 
   const scrollToCursor = () => {
-    selectedRef.current?.scrollIntoView({ block: "nearest" });
+    if (!restored.current) selectedRef.current?.scrollIntoView({ block: "nearest" });
+    restored.current = false;
     const top = listRef.current!.scrollTop;
     setGeometry((current) => current.top === top ? current : { ...current, top });
   };

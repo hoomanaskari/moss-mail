@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openTrash } from "./state/trash";
 import { App } from "./App";
 import { scenes } from "./dev/scenes";
 import { resetAskPanel, useAskPanel } from "./state/askPanel";
@@ -60,6 +61,36 @@ describe("App: mail that couldn't be loaded", () => {
     expect(await screen.findByText(/^Inbox$/)).toBeInTheDocument();
     vi.restoreAllMocks();
   });
+});
+
+it("does not carry the inbox position into a different account from a thread", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  const inbox = () => screen.getByRole("listbox", { name: "Emails" });
+  inbox().scrollTop = 880;
+  await user.keyboard("{Enter}");
+  expect(s().view).toBe("thread");
+  act(() => s().setAccountFilter("work"));
+  expect(inbox().scrollTop).toBe(0);
+});
+
+it("restores independent inbox and Trash offsets on Back and starts a fresh Trash visit at the top", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  const list = (name: string) => screen.getByRole("listbox", { name });
+  list("Emails").scrollTop = 342;
+  act(openTrash);
+  list("Trash").scrollTop = 1587;
+  await user.click(list("Trash").querySelectorAll('[role="option"]')[1]);
+  expect(s().view).toBe("thread");
+  await user.keyboard("{Escape}");
+  expect(list("Trash").scrollTop).toBe(1587);
+  await user.keyboard("{Escape}");
+  expect(list("Emails").scrollTop).toBe(342);
+  await user.keyboard("{Enter}{Escape}");
+  expect(list("Emails").scrollTop).toBe(342);
+  act(openTrash);
+  expect(list("Trash").scrollTop).toBe(0);
 });
 
 describe("App", () => {

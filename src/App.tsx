@@ -1,6 +1,7 @@
 import { QuitDialog } from "./screens/QuitDialog";
 import { watchQuit } from "./services/quit";
-import { useEffect } from "react";
+import { ListPositions } from "./state/useListScroll";
+import { useEffect, useMemo } from "react";
 import { CommandPalette, MoveDialog, RemindDialog, ScreenErrorBoundary } from "./design-system/organisms";
 import { splits } from "./data/demo";
 import { ComposeScreen } from "./screens/ComposeScreen";
@@ -47,6 +48,8 @@ export function App() {
 }
 
 function MailApp() {
+  const mailbox = useStore((s) => JSON.stringify([s.accountFilter, s.addressFilter, s.split]));
+  const positions = useMemo(() => new Map<View, number>(), [mailbox]);
   const storedView = useStore((s) => s.view);
   const view = useStore(shownView);
   const askOpen = useAskPanel((s) => s.open);
@@ -101,22 +104,24 @@ function MailApp() {
   return (
     <TopBarStatus.Provider value={<AppStatus />}>
     <AppFrameSide.Provider value={askOpen && askBeside(view) ? <AskSide /> : null}>
-      <ScreenErrorBoundary key={view} onRecover={() => useStore.setState({ view: "inbox", paletteOpen: false })}>
-        {view === "inbox" && <InboxScreen />}
-        {view === "thread" && <ThreadScreen />}
-        {view === "compose" && <ComposeScreen />}
-        {view === "zero" && <InboxZeroScreen />}
-        {view === "add-account" && <AddAccountScreen />}
-        {view === "settings" && <SettingsScreen />}
-        {view === "search" && <SearchScreen />}
-        {view === "done" && <DoneScreen />}
-        {view === "blocked" && <BlockedScreen />}
-        {view === "drafts" && <DraftsScreen />}
-        {view === "senders" && <SendersScreen />}
-        {view === "scheduled" && <ScheduledScreen />}
-        {view === "trash" && <TrashScreen />}
-        {view === "sent" && <SentScreen />}
-      </ScreenErrorBoundary>
+      <ListPositions.Provider value={positions}>
+        <ScreenErrorBoundary key={view} onRecover={() => useStore.setState({ view: "inbox", paletteOpen: false })}>
+          {view === "inbox" && <InboxScreen />}
+          {view === "thread" && <ThreadScreen />}
+          {view === "compose" && <ComposeScreen />}
+          {view === "zero" && <InboxZeroScreen />}
+          {view === "add-account" && <AddAccountScreen />}
+          {view === "settings" && <SettingsScreen />}
+          {view === "search" && <SearchScreen />}
+          {view === "done" && <DoneScreen />}
+          {view === "blocked" && <BlockedScreen />}
+          {view === "drafts" && <DraftsScreen />}
+          {view === "senders" && <SendersScreen />}
+          {view === "scheduled" && <ScheduledScreen />}
+          {view === "trash" && <TrashScreen />}
+          {view === "sent" && <SentScreen />}
+        </ScreenErrorBoundary>
+      </ListPositions.Provider>
       <UndoToast />
       <CredentialCleanupNotice />
       {reminding && (

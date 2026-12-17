@@ -1,3 +1,4 @@
+import { useListScroll } from "../state/useListScroll";
 import { useEffect, useRef } from "react";
 import { Calendar, Inbox, Paperclip, Search, SearchX, Sparkles, User } from "lucide-react";
 import { Icon, Kbd, PageTitle, SectionLabel, HighlightedText } from "../design-system/atoms";
@@ -66,10 +67,7 @@ export function SearchScreen() {
 
   const { groups, order, cursorId, current } = onScreen(search);
 
-  const selectedRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    selectedRef.current?.scrollIntoView({ block: "nearest" });
-  }, [cursorId]);
+  const { listRef, selectedRef } = useListScroll("search", cursorId);
 
   const escape = () => {
     if (!useSearch.getState().clear()) leave();
@@ -190,7 +188,7 @@ export function SearchScreen() {
           />
           <Kbd>⌥G</Kbd>
         </div>
-        <div className={styles.list} role="listbox" aria-label="Results">
+        <div ref={listRef} className={styles.list} role="listbox" aria-label="Results">
           {!words && (
             <EmptyState icon={Search} title="Search all your mail" description="Type a name, a word or a phrase. The filters narrow it down." />
           )}

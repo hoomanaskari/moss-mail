@@ -15,22 +15,22 @@ export interface PersonLineProps {
   onContact?: () => void;
 }
 
-/** One person in an email's full recipient list. Hover shows Copy and Contact. */
+/** One person in an email's full recipient list. Only show actions the caller can perform. */
 export function PersonLine({ name, email, account, flag, onCopy, onContact }: PersonLineProps) {
   return (
     <div className={cx(styles.line)}>
       {account && <AccountBadge letter={account.letter} color={account.color} size={18} />}
-      <span className={styles.name}>{name}</span>
-      <span className={styles.email}>{email}</span>
+      <span className={styles.name} dir="auto">{name}</span>
+      <span className={styles.email} dir="ltr">{email || "Address unavailable"}</span>
       {flag && <Pill variant="flag">{flag}</Pill>}
       <span className={styles.spacer} />
       <span className={styles.actions}>
-        <Button variant="mini" icon={Copy} onClick={onCopy}>
+        {email && onCopy && <Button variant="mini" icon={Copy} onClick={onCopy}>
           Copy
-        </Button>
-        <Button variant="mini" icon={UserRound} onClick={onContact}>
+        </Button>}
+        {email && onContact && <Button variant="mini" icon={UserRound} onClick={onContact}>
           Contact
-        </Button>
+        </Button>}
       </span>
     </div>
   );

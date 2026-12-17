@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useListScroll } from "../state/useListScroll";
 import { useShallow } from "zustand/react/shallow";
 import { Send } from "lucide-react";
 import { PageTitle, SectionLabel } from "../design-system/atoms";
@@ -38,10 +38,7 @@ export function SentScreen() {
   const list = visibleSent(threads, s.accountFilter);
   const groups = doneGroups(list, Date.now(), (t) => t.lastMessageAt);
 
-  const selectedRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    selectedRef.current?.scrollIntoView({ block: "nearest" });
-  }, [cursorId]);
+  const { listRef, selectedRef } = useListScroll("sent", cursorId);
 
   useScreenKeys((k) => {
     if (k.key === "escape") return s.leave(), true;
@@ -68,7 +65,7 @@ export function SentScreen() {
         <Notice variant="plain" icon={Send}>
           Conversations you wrote in, newest first, whether they’re done or still open.
         </Notice>
-        <div className={styles.list} role="listbox" aria-label="Sent">
+        <div ref={listRef} className={styles.list} role="listbox" aria-label="Sent">
           {!list.length && (
             <EmptyState
               icon={Send}

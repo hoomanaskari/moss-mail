@@ -19,6 +19,20 @@ describe("PersonLine", () => {
     expect(screen.getByText("Outside Northwind")).toBeInTheDocument();
   });
 
+  it("offers only working actions and identifies a missing address", () => {
+    render(<PersonLine name="Anonymous" email="" onCopy={vi.fn()} />);
+    expect(screen.getByText("Address unavailable")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("keeps a long address available without a dead Contact action", () => {
+    const email = "long".repeat(15) + "@example.org";
+    render(<PersonLine name={"Long name ".repeat(20)} email={email} onCopy={vi.fn()} />);
+    expect(screen.getByText(email)).toHaveAttribute("dir", "ltr");
+    expect(screen.getByRole("button", { name: "Copy" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Contact" })).toBeNull();
+  });
+
   it("Copy and Contact call their handlers", async () => {
     const onCopy = vi.fn();
     const onContact = vi.fn();

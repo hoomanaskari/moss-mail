@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useListScroll } from "../state/useListScroll";
 import { useShallow } from "zustand/react/shallow";
 import { Clock3, HardDrive } from "lucide-react";
 import { PageTitle } from "../design-system/atoms";
@@ -51,10 +51,7 @@ export function ScheduledScreen() {
   const list = visibleScheduled(emails, s.accountFilter);
   const now = Date.now();
 
-  const selectedRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    selectedRef.current?.scrollIntoView({ block: "nearest" });
-  }, [cursorId]);
+  const { listRef, selectedRef } = useListScroll("scheduled", cursorId);
 
   useScreenKeys((k) => {
     // The time picker has the keys while it is open.
@@ -90,7 +87,7 @@ export function ScheduledScreen() {
         <Notice variant="plain" icon={HardDrive}>
           These wait on this Mac. They go at their time while Moss is open, or as soon as it opens again.
         </Notice>
-        <div className={styles.list} role="listbox" aria-label="Scheduled">
+        <div ref={listRef} className={styles.list} role="listbox" aria-label="Scheduled">
           {!list.length && (
             <EmptyState
               icon={Clock3}

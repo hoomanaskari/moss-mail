@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useListScroll } from "../state/useListScroll";
 import { useShallow } from "zustand/react/shallow";
 import { Archive, CheckCheck } from "lucide-react";
 import { PageTitle, SectionLabel } from "../design-system/atoms";
@@ -47,10 +47,7 @@ export function DoneScreen() {
   const groups = doneGroups(list, Date.now());
   const cursorId = s.doneCursorId;
 
-  const selectedRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    selectedRef.current?.scrollIntoView({ block: "nearest" });
-  }, [cursorId]);
+  const { listRef, selectedRef } = useListScroll("done", cursorId);
 
   useScreenKeys((k) => {
     if (k.key === "escape") return s.leave(), true;
@@ -83,7 +80,7 @@ export function DoneScreen() {
         <Notice variant="plain" icon={Archive}>
           Done emails are archived, not deleted. E brings one back to your inbox.
         </Notice>
-        <div className={styles.list} role="listbox" aria-label="Done">
+        <div ref={listRef} className={styles.list} role="listbox" aria-label="Done">
           {!list.length && (
             <EmptyState
               icon={CheckCheck}

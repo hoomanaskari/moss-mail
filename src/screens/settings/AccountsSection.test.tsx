@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { gmailDemoAccount } from "../../data/demo";
@@ -19,6 +19,49 @@ beforeEach(() => {
 });
 
 describe("Accounts settings", () => {
+  it("drags across several rows in either direction, saving only on release", () => {
+    const { backend } = fakeMail();
+    render(<AccountsSection />);
+    const rows = screen.getAllByRole("option");
+    rows.forEach((row, i) => vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, i * 70, 500, 68)));
+    const grip = within(rows[3]).getByTitle("Drag to reorder");
+    const [a, b, c, d] = ids();
+    fireEvent.pointerDown(grip, { button: 0, clientY: 240 });
+    fireEvent.pointerMove(grip, { clientY: 20 });
+    expect(backend.reorderAccounts).not.toHaveBeenCalled();
+    fireEvent.pointerUp(grip, { clientY: 20 });
+    expect(ids()).toEqual([d, a, b, c]);
+    expect(editing()).toHaveAccessibleName("Editing Gmail");
+    expect(rows[3]).toHaveTextContent("Ctrl+1");
+    expect(backend.reorderAccounts).toHaveBeenCalledWith(ids());
+    screen.getAllByRole("option").forEach((row, i) => vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, i * 70, 500, 68)));
+    fireEvent.pointerDown(grip, { button: 0, clientY: 20 });
+    fireEvent.pointerMove(grip, { clientY: 300 });
+    fireEvent.pointerUp(grip, { clientY: 300 });
+    expect(ids()).toEqual([a, b, c, d]);
+    expect(backend.reorderAccounts).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores secondary clicks, cancelled drags and drops in place", () => {
+    const { backend } = fakeMail();
+    render(<AccountsSection />);
+    const grip = screen.getAllByTitle("Drag to reorder")[0];
+    fireEvent.pointerDown(grip, { button: 2 });
+    fireEvent.pointerMove(grip, { clientY: 100 });
+    fireEvent.pointerUp(grip);
+    fireEvent.pointerDown(grip, { button: 0 });
+    fireEvent.pointerMove(grip, { clientY: 100 });
+    fireEvent.pointerCancel(grip);
+    fireEvent.pointerUp(grip);
+    fireEvent.pointerDown(grip, { button: 0 });
+    fireEvent.pointerMove(grip, { clientY: 100 });
+    fireEvent.lostPointerCapture(grip);
+    fireEvent.pointerUp(grip);
+    fireEvent.pointerDown(grip, { button: 0 });
+    fireEvent.pointerUp(grip);
+    expect(backend.reorderAccounts).not.toHaveBeenCalled();
+  });
+
   it("lists the accounts in order with their key, how they connect and whether they are signed in", () => {
     render(<AccountsSection />);
     const rows = screen.getAllByRole("option");
