@@ -62,6 +62,29 @@ function fixture() {
  return {root,git,sha,calls,logs,io,setTamperProvenance:(value:string)=>{tamperProvenance=value;},setArchitecture:(value:string)=>{architecture=value;},setArtifactKind:(value:string)=>{artifactKind=value;},setFailure:(value:string)=>{failure=value;},setMutate:(value:string)=>{mutate=value;},setTag:(value:string)=>{remoteTag=value;},setGithubTags:(value:string)=>{githubTags=value;}};
 }
 describe("release command",()=>{
+ it.each([undefined, "", "custom profile"])("checks the same notary profile before building and when packaging (%s)", async override => {
+  const f = fixture();
+  f.io.env.MOSS_NOTARY_PROFILE = override;
+  const profile = override || "notarytool-profile";
+  await release([], f.root, f.io);
+  const checks = f.calls.filter(c => c.command === "xcrun");
+  expect(checks).toHaveLength(1);
+  expect(checks[0].args).toEqual(["notarytool", "history", "--keychain-profile", profile]);
+  expect(checks[0].env.GH_TOKEN).toBeUndefined();
+  expect(f.calls.indexOf(checks[0])).toBeLessThan(f.calls.findIndex(c => c.command === "pnpm"));
+  expect(f.calls.find(c => c.command === "sh")?.env.MOSS_NOTARY_PROFILE).toBe(profile);
+ });
+ it("stops before installation or build when Apple rejects the profile", async () => {
+  const f = fixture();
+  const run = f.io.run;
+  f.io.run = (command, args, options) => {
+   if (command === "xcrun") throw new Error("authentication failed");
+   return run(command, args, options);
+  };
+  await expect(release([], f.root, f.io)).rejects.toThrow(/notarytool-profile.*MOSS_NOTARY_PROFILE/);
+  expect(f.calls.some(c => ["pnpm", "sh", "gh"].includes(c.command))).toBe(false);
+  expect(snapshotSource).not.toHaveBeenCalled();
+ });
  it("stops if a tool version cannot be recorded",async()=>{
   const f=fixture();const run=f.io.run;f.io.run=(command,args,options)=>command==="rustc"?"":run(command,args,options);
   await expect(release([],f.root,f.io)).rejects.toThrow("record rustc version");
@@ -159,6 +182,7 @@ describe("release command",()=>{
  });
  it("keeps dirty local rehearsals separate and never invokes GitHub or remote Git",async()=>{
   const f=fixture();writeFileSync(join(f.root,"main.ts"),"dirty");const result=await release(["--local"],f.root,f.io);
+  expect(f.calls.some(c => c.command === "xcrun")).toBe(false);
   expect(result.output).toContain("/local/");expect(f.calls.some(c=>c.command==="gh"||c.args[0]==="fetch"||c.args[0]==="ls-remote")).toBe(false);
   expect(f.calls.find(c=>c.command==="sh")?.args).toEqual(["scripts/package-release.sh","--local"]);
   const manifest=JSON.parse(readFileSync(join(result.output,"release-manifest.json"),"utf8"));expect(manifest.source.origin).toEqual({kind:"working"});expect(manifest.rehearsal).toBe(true);

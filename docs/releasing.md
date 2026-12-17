@@ -14,13 +14,15 @@ You need four things on the Mac that makes releases.
 
    One line should say `Developer ID Application: Pixel Forty Inc.`
 
-2. **A notary login**, saved in the Keychain as `moss-notary`. Apple checks every release with it.
+2. **A notary login**, saved in the Keychain as `notarytool-profile`. Apple checks every release with it.
    1. At [account.apple.com](https://account.apple.com), open Sign-In and Security, then App-Specific Passwords, and make one called "Moss notarize".
    2. Save it (Terminal asks for the password; paste the app-specific one):
 
       ```bash
-      xcrun notarytool store-credentials moss-notary --apple-id YOUR_APPLE_ID --team-id 2SQ9JNU8XE
+      xcrun notarytool store-credentials notarytool-profile --apple-id YOUR_APPLE_ID --team-id 2SQ9JNU8XE
       ```
+
+   To use another saved profile, run `MOSS_NOTARY_PROFILE="profile-name" pnpm release`. The same profile is used for the initial check and both submissions.
 
 3. **The update key** at `~/.tauri/moss-updater.key`. Every Moss checks that an update was signed with it, so:
    - **Back it up** (in 1Password, for example). If it's lost, people can't get updates and have to download Moss again by hand.
@@ -55,6 +57,7 @@ You need four things on the Mac that makes releases.
    ```
 
    It refuses a dirty tree, a branch other than main, an upstream commit mismatch, or an existing version tag or release. Then it:
+   - checks the selected Keychain profile with `xcrun notarytool history` before fetching upstream, installing dependencies or building,
    - captures the exact main commit into a fresh temporary source directory,
    - records the source hash, commit and toolchain versions,
    - installs dependencies with the frozen pnpm lockfile and runs `pnpm check` in that directory,
@@ -103,5 +106,5 @@ Use the standard Node, pnpm and Rust toolchain locations on the release Mac. Bui
 
 - **A partial GitHub upload fails:** inspect the draft and its assets. After confirming it is incomplete and unpublished, delete that draft manually before rerunning. The command does not delete remote releases automatically.
 - **Interrupted or incomplete cleanup:** temporary snapshots are named `moss-release-*` under the system temporary directory. If the command reports a cleanup failure, or is killed before cleanup runs, remove only its reported directory after confirming no release process is using it. A cleanup failure does not change the reported result of draft creation.
-- **Notarization fails:** `xcrun notarytool log <submission id> --keychain-profile moss-notary` says why.
+- **Notarization fails:** `xcrun notarytool log <submission id> --keychain-profile notarytool-profile` says why.
 - **A bad release is out:** publish a fixed version with a higher number. Moss only moves forward, so deleting a release doesn't take it back from people who already have it.

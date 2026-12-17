@@ -47,7 +47,7 @@ if(tool==='ditto'){if(args.includes('-c'))fs.writeFileSync(args.at(-1),'fixture 
 `);chmodSync(runner,0o755);
   for(const tool of ["uname","pnpm","codesign","ditto","create-dmg","tar","gh","xcrun","spctl"])symlinkSync(runner,join(root,"bin",tool));
   const trace=join(root,"trace.jsonl");
-  execFileSync("sh",["scripts/package-release.sh",mode],{cwd:root,env:{...process.env,PATH:`${join(root,"bin")}:${process.env.PATH}`,APPLE_SIGNING_IDENTITY:"synthetic",MOSS_UPDATER_KEY:join(root,"key"),TRACE:trace,PLIST:plist("app.moss.mail"),REAL_TAURI_CLI:join(process.cwd(),"node_modules/@tauri-apps/cli/tauri.js")}});
+  execFileSync("sh",["scripts/package-release.sh",mode],{cwd:root,env:{...process.env,PATH:`${join(root,"bin")}:${process.env.PATH}`,APPLE_SIGNING_IDENTITY:"synthetic",MOSS_UPDATER_KEY:join(root,"key"),MOSS_NOTARY_PROFILE:"custom profile",TRACE:trace,PLIST:plist("app.moss.mail"),REAL_TAURI_CLI:join(process.cwd(),"node_modules/@tauri-apps/cli/tauri.js")}});
   const calls=readFileSync(trace,"utf8").trim().split("\n").map(line=>JSON.parse(line));
   const build=calls.find(c=>c.tool==="pnpm"&&c.args.includes("build"));
   expect(build.args).toContain("--locked");
@@ -58,6 +58,10 @@ if(tool==='ditto'){if(args.includes('-c'))fs.writeFileSync(args.at(-1),'fixture 
   expect(config.bundle.resources).toEqual({"../target/moss-release-source.json":"release-source.json"});
   expect(calls.some(c=>c.tool==="gh")).toBe(false);
   const appleCalls=calls.filter(c=>c.tool==="xcrun");
+  expect(appleCalls.some(c => c.args[1] === "history")).toBe(false);
+  for (const call of appleCalls.filter(c => c.args[1] === "submit")) {
+    expect(call.args[call.args.indexOf("--keychain-profile") + 1]).toBe("custom profile");
+  }
   expect(appleCalls.filter(c=>c.args[0]==="notarytool"&&c.args[1]==="submit")).toHaveLength(mode==="--local"?0:2);
   expect(appleCalls.filter(c=>c.args[0]==="stapler"&&c.args[1]==="staple")).toHaveLength(mode==="--local"?0:2);
   const out=join(root,"target/release/moss-release/1.2.3");

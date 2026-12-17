@@ -58,6 +58,13 @@ export async function release(args: string[], root: string, io: ReleaseIo): Prom
   if (!local) {
     if (run("git", ["status", "--porcelain"])) throw new Error("There are uncommitted changes");
     if (run("git", ["branch", "--show-current"]) !== "main") throw new Error("Production releases are made from main");
+    const profile = packageEnv.MOSS_NOTARY_PROFILE ||= "notarytool-profile";
+    io.log(`Checking Apple notarization profile "${profile}"`);
+    try {
+      run("xcrun", ["notarytool", "history", "--keychain-profile", profile], root, true, buildEnv);
+    } catch {
+      throw new Error(`Could not verify Apple notarization profile "${profile}". Check Apple connectivity and Keychain access or set MOSS_NOTARY_PROFILE. See docs/releasing.md.`);
+    }
     run("git", ["fetch", "-q", "origin", "main"]);
     if (sha !== run("git", ["rev-parse", "origin/main"])) throw new Error("Local main differs from origin/main");
   }

@@ -14,7 +14,6 @@ VERSION=$(node -e 'const v = require("./src-tauri/tauri.conf.json").version; if 
 TAG="v$VERSION"
 REPO=hoomanaskari/moss-mail
 KEY="${MOSS_UPDATER_KEY:-$HOME/.tauri/moss-updater.key}"
-PROFILE="${MOSS_NOTARY_PROFILE:-moss-notary}"
 NOTES="docs/releases/$VERSION.md"
 OUT="target/release/moss-release/$VERSION"
 APP=target/release/bundle/macos/Moss.app
@@ -35,7 +34,7 @@ command -v create-dmg >/dev/null || stop "create-dmg is missing. Install it with
 [ -n "$APPLE_SIGNING_IDENTITY" ] || stop "no Developer ID Application certificate on this Mac."
 export APPLE_SIGNING_IDENTITY
 if ! $local; then
-  xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1 || stop "no notary login saved as \"$PROFILE\". See docs/releasing.md."
+  : "${MOSS_NOTARY_PROFILE:?Run pnpm release to verify the notarization profile first}"
 fi
 
 [ -f target/moss-release-source.json ] || stop "validated source provenance is missing. Use pnpm release."
@@ -49,7 +48,7 @@ mkdir -p "$OUT"
 
 notarize() {
   echo "Notarizing $(basename "$1") (Apple usually takes a few minutes)"
-  xcrun notarytool submit "$1" --keychain-profile "$PROFILE" --wait
+  xcrun notarytool submit "$1" --keychain-profile "$MOSS_NOTARY_PROFILE" --wait
 }
 
 if $local; then
