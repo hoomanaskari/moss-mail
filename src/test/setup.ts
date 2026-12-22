@@ -36,6 +36,7 @@ Element.prototype.setPointerCapture ??= () => {};
 Element.prototype.scrollIntoView ??= () => {};
 Element.prototype.scrollTo ??= () => {};
 Element.prototype.scrollBy ??= () => {};
+Element.prototype.animate ??= () => ({}) as Animation;
 document.elementFromPoint ??= () => null;
 
 // jsdom has no top layer; native focus trapping needs browser verification.

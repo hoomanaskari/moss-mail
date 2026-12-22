@@ -8,6 +8,7 @@ import { syncProblemLabel, useSync } from "../../services/live";
 import { useStore } from "../../state/store";
 import { useScreenKeys } from "../../state/useScreenKeys";
 import { AddressesField } from "./AddressesField";
+import { useRowReorder } from "./useRowReorder";
 import shared from "./settings.module.css";
 import styles from "./AccountsSection.module.css";
 
@@ -16,7 +17,7 @@ export function AccountsSection() {
   const accounts = useStore((s) => s.accounts);
   const problems = useSync((s) => s.problems);
   const { updateAccount, moveAccount, removeAccount, openAddAccount } = useStore.getState();
-  const [drag, setDrag] = useState<{ id: string; target: number }>();
+  const reorder = useRowReorder(accounts.map((a) => a.id), moveAccount);
   const [selectedId, setSelectedId] = useState(accounts[0]?.id);
   const [confirmingId, setConfirmingId] = useState<string>();
   const removals = useStore((s) => s.accountRemovals);
@@ -50,6 +51,11 @@ export function AccountsSection() {
   };
 
   useScreenKeys((k, e) => {
+    if (k.key === "escape" && reorder.dragging) {
+      reorder.cancel();
+      e.stopImmediatePropagation();
+      return true;
+    }
     if (k.key === "escape" && confirming) {
       setConfirmingId(undefined);
       e.stopImmediatePropagation();
@@ -58,7 +64,7 @@ export function AccountsSection() {
     if (k.mod && k.key === "n") return openAddAccount(), true;
     if (k.mod && k.key === "backspace") return remove(), true;
     if (!account || k.typing || k.mod) return;
-    if (k.alt && (k.key === "arrowup" || k.key === "arrowdown")) return moveAccount(account.id, k.key === "arrowup" ? -1 : 1), true;
+    if (k.alt && (k.key === "arrowup" || k.key === "arrowdown")) return reorder.step(account.id, k.key === "arrowup" ? -1 : 1), true;
     if (k.alt) return;
     if (k.key === "arrowdown" || k.key === "arrowup") {
       const next = accounts[index + (k.key === "arrowdown" ? 1 : -1)];
@@ -75,76 +81,72 @@ export function AccountsSection() {
         sub="They show in the inbox in this order. ⌘1 opens the first one, ⌘2 the second, and so on."
       />
       {accounts.length > 0 && (
-        <ListCard role="listbox" aria-label="Accounts">
-          {accounts.map((a, i) => {
-            const on = a.id === account?.id;
-            const problem = problems[a.id] && syncProblemLabel[problems[a.id].problem];
-            return (
-              <ListRow
-                key={a.id}
-                role="option"
-                aria-selected={on}
-                selected={on}
-                className={cx(styles.row, drag?.target === i && i !== index && (i < index ? styles.before : styles.after))}
-                onClick={() => select(a.id)}
-              >
-                <span
-                  className={styles.grip}
-                  title="Drag to reorder"
-                  onPointerDown={(event) => {
-                    if (event.button !== 0) return;
-                    event.preventDefault();
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    select(a.id);
-                    setDrag({ id: a.id, target: i });
-                  }}
-                  onPointerMove={(event) => {
-                    if (drag?.id !== a.id) return;
-                    const rows = event.currentTarget.closest('[role="listbox"]')!.children;
-                    let target = i;
-                    Array.from(rows).forEach((row, j) => {
-                      const { top, height } = row.getBoundingClientRect();
-                      const middle = top + height / 2;
-                      if (j < target && event.clientY < middle) target = j;
-                      if (j > i && event.clientY > middle) target = j;
-                    });
-                    setDrag({ id: a.id, target });
-                  }}
-                  onPointerUp={() => {
-                    if (drag?.id === a.id && drag.target !== i) moveAccount(a.id, drag.target - i);
-                    setDrag(undefined);
-                  }}
-                  onPointerCancel={() => setDrag(undefined)}
-                  onLostPointerCapture={() => setDrag(undefined)}
+        <div ref={reorder.ref} className={styles.list}>
+          <ListCard role="listbox" aria-label="Accounts">
+            {accounts.map((a, i) => {
+              const on = a.id === account?.id;
+              const grip = reorder.grip(a.id);
+              const problem = problems[a.id] && syncProblemLabel[problems[a.id].problem];
+              return (
+                <ListRow
+                  key={a.id}
+                  role="option"
+                  aria-selected={on}
+                  selected={on}
+                  className={cx(styles.row, reorder.dragging && (reorder.dragging === a.id ? styles.lifted : styles.sliding))}
+                  style={reorder.rowStyle(i)}
+                  onClick={() => select(a.id)}
                 >
-                  <Icon icon={GripVertical} size={16} tone="ink-3" />
-                </span>
-                <AccountBadge letter={a.letter} color={a.color} size={28} />
-                <div className={shared.text}>
-                  <span className={shared.name}>{a.name}</span>
-                  <span className={shared.small}>{a.address}</span>
-                </div>
-                <div className={styles.provider}>
-                  <span className={styles.summary}>{a.connection?.summary ?? "Email account"}</span>
-                  {a.connection?.signedOut ? (
-                    <span className={styles.status}>
-                      <Pill variant="due">Signed out</Pill>
-                      <Button variant="link" onClick={openAddAccount}>
-                        Sign in again
-                      </Button>
+                  <span
+                    className={styles.grip}
+                    title="Drag to reorder"
+                    {...grip}
+                    onPointerDown={(event) => {
+                      if (event.button === 0) select(a.id);
+                      grip.onPointerDown(event);
+                    }}
+                  >
+                    <Icon icon={GripVertical} size={16} tone="ink-3" />
+                  </span>
+                  <AccountBadge letter={a.letter} color={a.color} size={28} />
+                  <div className={shared.text}>
+                    <span className={cx(shared.text, styles.card)} data-card>
+                      <span className={shared.name}>{a.name}</span>
+                      <span className={shared.small}>{a.address}</span>
                     </span>
-                  ) : (
-                    <span className={cx(styles.status, styles.ok)}>
-                      <Icon icon={problem ? TriangleAlert : Check} size={13} tone={problem ? "due" : "ink-3"} />
-                      <span className={shared.small}>{problem || "Up to date"}</span>
-                    </span>
-                  )}
-                </div>
-                {i < 9 && <Kbd>{`⌘${i + 1}`}</Kbd>}
-              </ListRow>
-            );
-          })}
-        </ListCard>
+                  </div>
+                  <div className={styles.details} data-details>
+                    <div className={styles.provider}>
+                      <span className={styles.summary}>{a.connection?.summary ?? "Email account"}</span>
+                      {a.connection?.signedOut ? (
+                        <span className={styles.status}>
+                          <Pill variant="due">Signed out</Pill>
+                          <Button variant="link" onClick={openAddAccount}>
+                            Sign in again
+                          </Button>
+                        </span>
+                      ) : (
+                        <span className={cx(styles.status, styles.ok)}>
+                          <Icon icon={problem ? TriangleAlert : Check} size={13} tone={problem ? "due" : "ink-3"} />
+                          <span className={shared.small}>{problem || "Up to date"}</span>
+                        </span>
+                      )}
+                    </div>
+                    {i < 9 && <Kbd>{`⌘${i + 1}`}</Kbd>}
+                  </div>
+                </ListRow>
+              );
+            })}
+          </ListCard>
+          {reorder.dragging && (
+            <span
+              className={styles.landing}
+              style={{ transform: `translateY(${reorder.landing}px)` }}
+              data-testid="landing-line"
+              aria-hidden
+            />
+          )}
+        </div>
       )}
       {account && (
         <section className={styles.edit} aria-label={`Editing ${account.name}`}>
@@ -177,8 +179,8 @@ export function AccountsSection() {
           </div>
           <div className={styles.field}>
             <span className={styles.label}>Order</span>
-            <ShortcutHint keys="⌥↑" label="Move up" tone="ink-2" onClick={() => moveAccount(account.id, -1)} />
-            <ShortcutHint keys="⌥↓" label="Move down" tone="ink-2" onClick={() => moveAccount(account.id, 1)} />
+            <ShortcutHint keys="⌥↑" label="Move up" tone="ink-2" onClick={() => reorder.step(account.id, -1)} />
+            <ShortcutHint keys="⌥↓" label="Move down" tone="ink-2" onClick={() => reorder.step(account.id, 1)} />
           </div>
           <AddressesField account={account} />
           <div className={cx(styles.field, styles.remove)}>

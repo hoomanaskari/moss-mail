@@ -1,7 +1,96 @@
+.list {
+  position: relative;
+  isolation: isolate;
+}
+
 .row {
+  isolation: isolate;
   height: 68px;
   padding-left: 10px;
   cursor: pointer;
+}
+
+/* The row's own background, so it can draw in to a card around the text while the row is dragged. */
+.row::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto 0 0;
+  width: 100%;
+  border-radius: 10px;
+}
+
+.row[data-selected] {
+  background: none;
+}
+
+.row[data-selected]::before {
+  background: var(--raise);
+}
+
+.sliding {
+  transition: transform 220ms var(--ease);
+}
+
+.lifted {
+  z-index: 2;
+  will-change: transform;
+}
+
+.lifted::before {
+  width: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line), var(--shadow-popover);
+  transition:
+    width 220ms var(--ease),
+    box-shadow 220ms var(--ease);
+}
+
+.lifted .details {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+/* Where the dragged row will land: one line, across the middle of the gap the others leave for it. */
+.landing {
+  position: absolute;
+  z-index: 1;
+  top: -1px;
+  right: 22px;
+  left: 22px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ai);
+  pointer-events: none;
+  transition: transform 220ms var(--ease);
+  animation: landing 220ms var(--ease);
+}
+
+@keyframes landing {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sliding,
+  .lifted::before,
+  .landing {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* As wide as its text, so the dragged card can fit it. */
+.card {
+  flex: none;
+  align-self: flex-start;
+}
+
+.details {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 14px;
 }
 
 .provider {
@@ -90,12 +179,4 @@
 
 .grip:active {
   cursor: grabbing;
-}
-
-.before {
-  box-shadow: inset 0 2px var(--ai);
-}
-
-.after {
-  box-shadow: inset 0 -2px var(--ai);
 }

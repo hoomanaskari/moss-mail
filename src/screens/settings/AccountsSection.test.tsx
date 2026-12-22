@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { gmailDemoAccount } from "../../data/demo";
 import { useSync } from "../../services/live";
 import { useStore } from "../../state/store";
@@ -12,6 +12,32 @@ const s = () => useStore.getState();
 const ids = () => s().accounts.map((a) => a.id);
 const editing = () => screen.getByRole("region", { name: /^Editing/ });
 
+/** How far each element is moved down from its place, in px. */
+const shifts = (els: HTMLElement[]) => els.map((el) => Number(/translateY\((.+)px\)/.exec(el.style.transform)?.[1] ?? 0));
+
+/** The rows that were animated into place, and where each one started. */
+const slides = (animate: MockInstance<Element["animate"]>) =>
+  animate.mock.calls
+    .map(([frames], i) => [animate.mock.contexts[i], (frames as Keyframe[])[0].transform] as const)
+    .filter(([, from]) => from);
+
+/** jsdom has no layout: stack the rows 70px apart, each 68px tall. Set `y` to scroll the page up by that much. */
+function layOutRows() {
+  const scroll = { y: 0 };
+  const top = (el: Element) => (el.getAttribute("role") === "option" ? Array.from(el.parentElement!.children).indexOf(el) * 70 : 0);
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) { return top(this); });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(68);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return new DOMRect(0, top(this) + shifts([this as HTMLElement])[0] - scroll.y, 500, 68);
+  });
+  return scroll;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
 beforeEach(() => {
   resetDemoStore();
   s().addAccount(gmailDemoAccount);
@@ -21,25 +47,133 @@ beforeEach(() => {
 describe("Accounts settings", () => {
   it("drags across several rows in either direction, saving only on release", () => {
     const { backend } = fakeMail();
+    layOutRows();
     render(<AccountsSection />);
-    const rows = screen.getAllByRole("option");
-    rows.forEach((row, i) => vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, i * 70, 500, 68)));
-    const grip = within(rows[3]).getByTitle("Drag to reorder");
     const [a, b, c, d] = ids();
-    fireEvent.pointerDown(grip, { button: 0, clientY: 240 });
+    const last = screen.getAllByRole("option")[3];
+    const grip = within(last).getByTitle("Drag to reorder");
+    fireEvent.pointerDown(grip, { button: 0, clientY: 244 });
     fireEvent.pointerMove(grip, { clientY: 20 });
     expect(backend.reorderAccounts).not.toHaveBeenCalled();
     fireEvent.pointerUp(grip, { clientY: 20 });
     expect(ids()).toEqual([d, a, b, c]);
     expect(editing()).toHaveAccessibleName("Editing Gmail");
-    expect(rows[3]).toHaveTextContent("Ctrl+1");
+    expect(last).toHaveTextContent("Ctrl+1");
     expect(backend.reorderAccounts).toHaveBeenCalledWith(ids());
-    screen.getAllByRole("option").forEach((row, i) => vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, i * 70, 500, 68)));
-    fireEvent.pointerDown(grip, { button: 0, clientY: 20 });
+    fireEvent.pointerDown(grip, { button: 0, clientY: 34 });
     fireEvent.pointerMove(grip, { clientY: 300 });
     fireEvent.pointerUp(grip, { clientY: 300 });
     expect(ids()).toEqual([a, b, c, d]);
     expect(backend.reorderAccounts).toHaveBeenCalledTimes(2);
+  });
+
+  it("carries the row with the pointer, makes room for it and marks the landing place with one line", () => {
+    layOutRows();
+    render(<AccountsSection />);
+    const rows = screen.getAllByRole("option");
+    const grip = within(rows[1]).getByTitle("Drag to reorder");
+    expect(screen.queryByTestId("landing-line")).not.toBeInTheDocument();
+    fireEvent.pointerDown(grip, { button: 0, clientY: 104 });
+    expect(shifts(rows)).toEqual([0, 0, 0, 0]);
+    // Down past the third row: it slides up into the space the second one left.
+    fireEvent.pointerMove(grip, { clientY: 180 });
+    expect(shifts(rows)).toEqual([0, 76, -70, 0]);
+    expect(shifts(screen.getAllByTestId("landing-line"))).toEqual([140 + 34]);
+    // Back up past the first: the third returns and the first slides down.
+    fireEvent.pointerMove(grip, { clientY: 30 });
+    expect(shifts(rows)).toEqual([70, -70, 0, 0]);
+    expect(shifts(screen.getAllByTestId("landing-line"))).toEqual([34]);
+    // It never leaves the list.
+    fireEvent.pointerMove(grip, { clientY: 900 });
+    expect(shifts(rows)).toEqual([0, 140, -70, -70]);
+    fireEvent.pointerUp(grip);
+    expect(screen.queryByTestId("landing-line")).not.toBeInTheDocument();
+    expect(shifts(screen.getAllByRole("option"))).toEqual([0, 0, 0, 0]);
+  });
+
+  it("a click on the grip only selects the row: it lifts once the pointer has moved a little", () => {
+    layOutRows();
+    const animate = vi.spyOn(Element.prototype, "animate");
+    render(<AccountsSection />);
+    const rows = screen.getAllByRole("option");
+    const grip = within(rows[1]).getByTitle("Drag to reorder");
+    fireEvent.pointerDown(grip, { button: 0, clientY: 104 });
+    fireEvent.pointerMove(grip, { clientY: 106 });
+    expect(shifts(rows)).toEqual([0, 0, 0, 0]);
+    expect(screen.queryByTestId("landing-line")).not.toBeInTheDocument();
+    fireEvent.pointerUp(grip);
+    expect(animate).not.toHaveBeenCalled();
+    expect(editing()).toHaveAccessibleName("Editing Personal");
+    // Once lifted it follows closely, even back to where it began, with the line in its own place.
+    fireEvent.pointerDown(grip, { button: 0, clientY: 104 });
+    fireEvent.pointerMove(grip, { clientY: 110 });
+    fireEvent.pointerMove(grip, { clientY: 105 });
+    expect(shifts(rows)).toEqual([0, 1, 0, 0]);
+    expect(shifts(screen.getAllByTestId("landing-line"))).toEqual([70 + 34]);
+  });
+
+  it("keeps the row under the pointer when the page scrolls during a drag", () => {
+    const scroll = layOutRows();
+    render(<AccountsSection />);
+    const rows = screen.getAllByRole("option");
+    const grip = within(rows[0]).getByTitle("Drag to reorder");
+    fireEvent.pointerDown(grip, { button: 0, clientY: 34 });
+    scroll.y = 100;
+    fireEvent.pointerMove(grip, { clientY: 34 });
+    expect(shifts(rows)).toEqual([100, -70, 0, 0]);
+  });
+
+  it("settles the dropped row from where it was let go, and slides rows moved with the keyboard", async () => {
+    layOutRows();
+    const animate = vi.spyOn(Element.prototype, "animate");
+    render(<AccountsSection />);
+    const rows = screen.getAllByRole("option");
+    const grip = within(rows[0]).getByTitle("Drag to reorder");
+    fireEvent.pointerDown(grip, { button: 0, clientY: 34 });
+    fireEvent.pointerMove(grip, { clientY: 114 });
+    fireEvent.pointerUp(grip);
+    // Let go 80px down; its new place is 70px down. The others already made room, so they stay still.
+    expect(slides(animate)).toEqual([[rows[0], "translateY(10px)"]]);
+    animate.mockClear();
+    await userEvent.setup().keyboard("{Alt>}{ArrowUp}{/Alt}");
+    expect(ids()[0]).toBe("work");
+    expect(slides(animate)).toEqual([[rows[0], "translateY(70px)"], [rows[1], "translateY(-70px)"]]);
+    animate.mockClear();
+    // Already first: nothing moves.
+    await userEvent.setup().keyboard("{Alt>}{ArrowUp}{/Alt}");
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it("puts rows straight in place when the Mac asks for less motion", async () => {
+    layOutRows();
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const animate = vi.spyOn(Element.prototype, "animate");
+    render(<AccountsSection />);
+    await userEvent.setup().keyboard("{Alt>}{ArrowDown}{/Alt}");
+    expect(ids()[1]).toBe("work");
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it("Esc drops the row back where it was, and stays in Settings", async () => {
+    const { backend } = fakeMail();
+    layOutRows();
+    render(<AccountsSection />);
+    const user = userEvent.setup();
+    const before = ids();
+    const rows = screen.getAllByRole("option");
+    const grip = within(rows[0]).getByTitle("Drag to reorder");
+    fireEvent.pointerDown(grip, { button: 0, clientY: 34 });
+    fireEvent.pointerMove(grip, { clientY: 200 });
+    // The order can't change under a row being dragged.
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await user.keyboard("{Escape}");
+    expect(shifts(rows)).toEqual([0, 0, 0, 0]);
+    expect(screen.queryByTestId("landing-line")).not.toBeInTheDocument();
+    fireEvent.pointerMove(grip, { clientY: 200 });
+    fireEvent.pointerUp(grip);
+    expect(ids()).toEqual(before);
+    expect(s().view).toBe("settings");
+    expect(backend.reorderAccounts).not.toHaveBeenCalled();
   });
 
   it("ignores secondary clicks, cancelled drags and drops in place", () => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { cx } from "../../../lib/cx";
+import { reducedMotion } from "../../../lib/reducedMotion";
 import type { Account } from "../../../data/types";
 import { Icon } from "../../atoms";
 import { AccountTab } from "../../molecules";
@@ -20,8 +21,6 @@ export interface AccountSwitcherProps {
   /** Pinned to the right end of the row, e.g. progress for the selected account. */
   trailing?: ReactNode;
 }
-
-const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 /**
  * Row of accounts above the inbox. "All accounts" merges every inbox into one list.
