@@ -72,6 +72,12 @@ describe("AddressesField", () => {
     expect(rows[2]).toContain("From Gmail");
   });
 
+  it("shows every address in full on hover, for when it's too long for the window", () => {
+    shown();
+    for (const email of ["maya@icloud.com", "hi@rossstudio.art", "shop@mayaross.me", "old@mayaross.me"])
+      expect(screen.getByText(email)).toHaveAttribute("title", email);
+  });
+
   it("renaming one changes the name its mail shows", async () => {
     const user = userEvent.setup();
     const { rerender } = shown();

@@ -174,19 +174,20 @@ export function SearchScreen() {
             menu
             onClick={search.cycleDate}
           />
-          <span className={styles.spacer} />
-          <span className={styles.groupLabel}>Group by</span>
-          <SegmentedControl
-            label="Group by"
-            size="sm"
-            value={search.groupBy}
-            onChange={search.toggleGroupBy}
-            options={[
-              { value: "date", label: "Date" },
-              { value: "account", label: "Account" },
-            ]}
-          />
-          <Kbd>⌥G</Kbd>
+          <span className={styles.group}>
+            <span className={styles.groupLabel}>Group by</span>
+            <SegmentedControl
+              label="Group by"
+              size="sm"
+              value={search.groupBy}
+              onChange={search.toggleGroupBy}
+              options={[
+                { value: "date", label: "Date" },
+                { value: "account", label: "Account" },
+              ]}
+            />
+            <Kbd>⌥G</Kbd>
+          </span>
         </div>
         <div ref={listRef} className={styles.list} role="listbox" aria-label="Results">
           {!words && (

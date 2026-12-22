@@ -169,10 +169,30 @@
   min-width: 0;
 }
 
+/* Name and address: side by side, or stacked where there's little room. */
+.who {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.who > *,
+.clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .cell {
   display: flex;
   flex-shrink: 0;
-  width: 220px;
+  width: clamp(130px, 28cqi, 220px);
+}
+
+/* A long signature name ends in "…" inside its box. */
+.cell > * {
+  flex-shrink: 1;
+  min-width: 0;
 }
 
 .empty {
@@ -220,4 +240,28 @@
 /* An address under its account: indented, so it reads as part of it. */
 .addressRow .accountCell {
   padding-left: 28px;
+}
+
+@container (max-width: 800px) {
+  .who {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+}
+
+/* Too narrow for the list and the editor side by side: the editor goes under it. */
+@container (max-width: 660px) {
+  .columns {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .list {
+    width: 100%;
+  }
+
+  .editor {
+    flex: none;
+  }
 }

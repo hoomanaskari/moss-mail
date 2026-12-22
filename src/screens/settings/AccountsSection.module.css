@@ -126,6 +126,7 @@
 }
 
 .edit {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -187,4 +188,24 @@
 
 .grip:active {
   cursor: grabbing;
+}
+
+/* In a narrow window each label goes above its field, so the field gets the full width. */
+@container (max-width: 550px) {
+  .field {
+    flex-wrap: wrap;
+    gap: 8px 14px;
+  }
+
+  .label,
+  .removeText {
+    flex: none;
+    width: 100%;
+  }
+
+  .nameInput {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 320px;
+  }
 }

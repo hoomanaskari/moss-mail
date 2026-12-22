@@ -1,6 +1,8 @@
 /* Shared by every Settings section. */
 
 .page {
+  /* Sections adapt to the room this column has, not to the window. */
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 28px;

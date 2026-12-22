@@ -40,7 +40,7 @@ export function TopBar({ back, title, right }: TopBarProps) {
         </button>
       )}
       <div data-tauri-drag-region className={styles.spacer} />
-      {status}
+      {status && <span className={styles.status}>{status}</span>}
       {right}
     </header>
   );

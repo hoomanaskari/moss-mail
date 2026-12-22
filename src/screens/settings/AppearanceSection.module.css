@@ -105,6 +105,10 @@
   min-width: 0;
 }
 
+.sub {
+  white-space: normal;
+}
+
 .sizes {
   display: flex;
 }

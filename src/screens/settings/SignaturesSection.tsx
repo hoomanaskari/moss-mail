@@ -220,8 +220,10 @@ export function SignaturesSection() {
               <div className={styles.tr} role="row">
                 <span className={styles.accountCell} role="cell">
                   <AccountBadge letter={a.letter} color={a.color} size={20} />
-                  <span className={shared.name}>{a.name}</span>
-                  <span className={shared.small}>{a.address}</span>
+                  <span className={styles.who}>
+                    <span className={shared.name} title={a.name}>{a.name}</span>
+                    <span className={shared.small} title={a.address}>{a.address}</span>
+                  </span>
                 </span>
                 {pick(a.id, "newEmails", `${a.name}: new emails`)}
                 {pick(a.id, "replies", `${a.name}: replies`)}
@@ -232,7 +234,7 @@ export function SignaturesSection() {
                   <div key={x.email} className={cx(styles.tr, styles.addressRow)} role="row">
                     <span className={styles.accountCell} role="cell">
                       <Icon icon={AtSign} size={14} tone="ink-3" />
-                      <span className={shared.small}>{x.email}</span>
+                      <span className={cx(shared.small, styles.clip)} title={x.email}>{x.email}</span>
                     </span>
                     {pickForAddress(a, x.email, "newEmails", `${x.email}: new emails`)}
                     {pickForAddress(a, x.email, "replies", `${x.email}: replies`)}

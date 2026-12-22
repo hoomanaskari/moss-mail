@@ -73,23 +73,28 @@ export function AddressesField({ account }: { account: Account }) {
       <div className={styles.body}>
         <ul className={styles.list} aria-label="Addresses you send from">
           <li className={styles.row}>
-            <Icon icon={AtSign} size={15} tone="ink-3" />
-            <span className={styles.email}>{account.address}</span>
-            <span className={shared.small}>{resend ? "Default sender" : "Signs in"}</span>
+            <div className={styles.who}>
+              <Icon icon={AtSign} size={15} tone="ink-3" />
+              <span className={styles.email} title={account.address}>{account.address}</span>
+              <span className={shared.small}>{resend ? "Default sender" : "Signs in"}</span>
+            </div>
           </li>
           {sending.map((a) => (
             <li key={a.email} className={styles.row}>
-              <Icon icon={AtSign} size={15} tone="ink-3" />
-              <span className={styles.email}>{a.email}</span>
-              {a.source === "gmail" && <Pill variant="label">From Gmail</Pill>}
-              <span className={styles.spacer} />
-              <AddressName name={a.name} placeholder={account.senderName} email={a.email} onRename={(name) => renameAddress(account.id, a.email, name)} />
-              {resend && a.email.endsWith("@" + account.address.toLowerCase().split("@")[1]) && (
-                <Button variant="quiet" onClick={() => makeDefault(account.id, a.email)}>Make default</Button>
-              )}
-              <Button variant="quiet" icon={X} aria-label={`Remove ${a.email}`} onClick={() => removeAddress(account.id, a.email)}>
-                Remove
-              </Button>
+              <div className={styles.who}>
+                <Icon icon={AtSign} size={15} tone="ink-3" />
+                <span className={styles.email} title={a.email}>{a.email}</span>
+                {a.source === "gmail" && <Pill variant="label">From Gmail</Pill>}
+              </div>
+              <div className={styles.actions}>
+                <AddressName name={a.name} placeholder={account.senderName} email={a.email} onRename={(name) => renameAddress(account.id, a.email, name)} />
+                {resend && a.email.endsWith("@" + account.address.toLowerCase().split("@")[1]) && (
+                  <Button variant="quiet" onClick={() => makeDefault(account.id, a.email)}>Make default</Button>
+                )}
+                <Button variant="quiet" icon={X} aria-label={`Remove ${a.email}`} onClick={() => removeAddress(account.id, a.email)}>
+                  Remove
+                </Button>
+              </div>
             </li>
           ))}
         </ul>
@@ -98,20 +103,24 @@ export function AddressesField({ account }: { account: Account }) {
           <ul className={styles.list} aria-label="Found in your mail">
             {found.map((a) => (
               <li key={a.email} className={styles.row}>
-                <Pill variant="ai">Found</Pill>
-                <span className={styles.text}>
-                  <span className={styles.email}>{a.email}</span>
-                  <span className={shared.small}>{emails(a.seen)}</span>
-                </span>
-                <Button variant="secondary" icon={Plus} aria-label={`Send from ${a.email}`} onClick={() => addAddress(account.id, a.email)}>
-                  Send from it
-                </Button>
-                <Button variant="quiet" aria-label={`${a.email} isn’t mine`} onClick={() => removeAddress(account.id, a.email)}>
-                  Not mine
-                </Button>
-                <Button variant="quiet" icon={Ban} aria-label={`Block mail to ${a.email}`} onClick={() => blockAddress(account.id, a.email, true)}>
-                  Block
-                </Button>
+                <div className={styles.who}>
+                  <Pill variant="ai">Found</Pill>
+                  <span className={styles.text}>
+                    <span className={styles.email} title={a.email}>{a.email}</span>
+                    <span className={shared.small}>{emails(a.seen)}</span>
+                  </span>
+                </div>
+                <div className={styles.actions}>
+                  <Button variant="secondary" icon={Plus} aria-label={`Send from ${a.email}`} onClick={() => addAddress(account.id, a.email)}>
+                    Send from it
+                  </Button>
+                  <Button variant="quiet" aria-label={`${a.email} isn’t mine`} onClick={() => removeAddress(account.id, a.email)}>
+                    Not mine
+                  </Button>
+                  <Button variant="quiet" icon={Ban} aria-label={`Block mail to ${a.email}`} onClick={() => blockAddress(account.id, a.email, true)}>
+                    Block
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>
@@ -121,14 +130,18 @@ export function AddressesField({ account }: { account: Account }) {
           <ul className={styles.list} aria-label="Blocked addresses">
             {blocked.map((a) => (
               <li key={a.email} className={styles.row}>
-                <Icon icon={Ban} size={15} tone="ink-3" />
-                <span className={styles.text}>
-                  <span className={styles.email}>{a.email}</span>
-                  <span className={shared.small}>Its mail goes to Blocked</span>
-                </span>
-                <Button variant="quiet" icon={Undo2} aria-label={`Unblock ${a.email}`} onClick={() => blockAddress(account.id, a.email, false)}>
-                  Unblock
-                </Button>
+                <div className={styles.who}>
+                  <Icon icon={Ban} size={15} tone="ink-3" />
+                  <span className={styles.text}>
+                    <span className={styles.email} title={a.email}>{a.email}</span>
+                    <span className={shared.small}>Its mail goes to Blocked</span>
+                  </span>
+                </div>
+                <div className={styles.actions}>
+                  <Button variant="quiet" icon={Undo2} aria-label={`Unblock ${a.email}`} onClick={() => blockAddress(account.id, a.email, false)}>
+                    Unblock
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>

@@ -84,7 +84,7 @@ export function AppearanceSection() {
                 <Radio name="theme" checked={themeChoice === t.id} onChange={() => setTheme(t.id)} />
                 <span className={styles.text}>
                   <span className={shared.name}>{t.name}</span>
-                  <span className={shared.small}>{t.sub}</span>
+                  <span className={cx(shared.small, styles.sub)}>{t.sub}</span>
                 </span>
               </span>
             </label>

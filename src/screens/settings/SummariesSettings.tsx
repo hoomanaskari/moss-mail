@@ -28,7 +28,7 @@ export function SummariesSettings() {
           </span>
           <span className={shared.text}>
             <span className={shared.name}>Auto summaries</span>
-            <span className={shared.sub}>One line on conversations of 2+ emails that are in Important, or that you’ve replied in.</span>
+            <span className={cx(shared.sub, styles.about)}>One line on conversations of 2+ emails that are in Important, or that you’ve replied in.</span>
           </span>
           <Toggle on={automatic} label="Auto summaries" onChange={(on) => void setAutomatic(on)} />
         </ListRow>

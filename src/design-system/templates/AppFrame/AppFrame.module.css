@@ -25,3 +25,10 @@
   min-width: 0;
   min-height: 0;
 }
+
+/* In a small window the side takes nearly half, so the page beside it gives up its wide margins. */
+@media (max-width: 1280px) {
+  .frame[data-side] {
+    --page-gutter: 32px;
+  }
+}

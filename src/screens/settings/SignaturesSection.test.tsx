@@ -28,6 +28,13 @@ describe("Signatures settings", () => {
     expect(screen.getByLabelText("Line 3")).toHaveValue("rossstudio.art");
   });
 
+  it("shows an account's address in full on hover, for when there's no room for all of it", () => {
+    useStore.getState().addAddress("work", "hello@northwind.co");
+    render(<SignaturesSection />);
+    const table = within(screen.getByRole("table", { name: "Signature for each account" }));
+    for (const email of ["maya@northwind.co", "hello@northwind.co"]) expect(table.getByText(email)).toHaveAttribute("title", email);
+  });
+
   it("turns “Let Moss choose” off and on, and says what it does", async () => {
     render(<SignaturesSection />);
     expect(screen.getByText(/Later replies in a thread get your one-line one, or none/)).toBeInTheDocument();

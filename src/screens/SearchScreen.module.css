@@ -9,14 +9,19 @@
 .filters {
   display: flex;
   flex-shrink: 0;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 14px 0 18px;
   box-shadow: inset 0 -1px 0 var(--line);
 }
 
-.spacer {
-  flex: 1 1 0;
+/* Stays in one piece at the right, on a line of its own when the filters fill the first. */
+.group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .groupLabel {

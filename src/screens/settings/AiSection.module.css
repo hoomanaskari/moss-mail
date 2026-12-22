@@ -19,6 +19,15 @@
   cursor: pointer;
 }
 
+/* What the model is, then its state and size at the right. */
+.main {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
 .modelText {
   gap: 2px;
 }
@@ -150,4 +159,37 @@
   gap: 6px;
   margin: 8px 0 0;
   color: var(--ink-2);
+}
+
+/* With little room, the state and size go under the text, and two buttons go under both. */
+@container (max-width: 660px) {
+  .model,
+  .provider {
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    height: auto;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  .choice {
+    flex: 1 1 260px;
+  }
+
+  .main {
+    flex-wrap: wrap;
+    gap: 4px 14px;
+  }
+
+  .about {
+    flex: 1 0 100%;
+  }
+
+  .clip {
+    white-space: normal;
+  }
+
+  .action {
+    margin-left: auto;
+  }
 }

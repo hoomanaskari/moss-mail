@@ -1,4 +1,5 @@
 .row {
+  container-type: inline-size;
   position: relative;
   display: flex;
   align-items: center;
@@ -144,4 +145,22 @@
 .unread.info .subject {
   color: var(--ink);
   font-weight: 600;
+}
+
+/* Beside the Ask Moss panel in a small window: the subject matters more than the hints (the keys still work). */
+@container (max-width: 700px) {
+  .shortcuts {
+    display: none;
+  }
+}
+
+@container (max-width: 520px) {
+  .from {
+    width: 112px;
+  }
+
+  .time,
+  .later .time {
+    width: auto;
+  }
 }

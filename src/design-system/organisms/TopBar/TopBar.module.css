@@ -43,3 +43,37 @@
 .back:hover .backLabel {
   color: var(--ink);
 }
+
+/* An open email's bar is full: in a narrow window it sits closer together so all of it fits. */
+.status {
+  display: contents;
+}
+
+@media (max-width: 1240px) {
+  .nav {
+    gap: 12px;
+  }
+}
+
+/* With an update waiting beside them, the key caps make room for it. The keys still work. */
+@media (max-width: 1400px) {
+  .nav:has(.status > * > *) kbd,
+  .nav:has(.status > * > *) [role="progressbar"] {
+    display: none;
+  }
+}
+
+@media (max-width: 1060px) {
+  .back kbd {
+    display: none;
+  }
+
+  /* Still read aloud; the arrow says it on screen. */
+  .nav:has(.status > * > *) .backLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

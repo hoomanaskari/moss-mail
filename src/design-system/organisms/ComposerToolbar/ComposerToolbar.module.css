@@ -21,3 +21,10 @@
 .toolbar .moss > span {
   font-weight: 400;
 }
+
+/* In a small window the quieter buttons drop their key caps, so Send always fits. */
+@media (max-width: 1100px) {
+  .toolbar > :not(.moss, :last-child) kbd {
+    display: none;
+  }
+}

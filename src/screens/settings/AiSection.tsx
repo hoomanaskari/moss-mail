@@ -82,13 +82,15 @@ function SortingAndSearch({ status, asking, onDelete }: { status: AiStatus; aski
               <span className={styles.tile}>
                 <Icon icon={m.icon} size={16} tone="ink-2" />
               </span>
-              <span className={shared.text}>
-                <span className={shared.name}>{m.name}</span>
-                <span className={cx(shared.sub, styles.clip)}>{m.sub}</span>
+              <span className={styles.main}>
+                <span className={cx(shared.text, styles.about)}>
+                  <span className={shared.name}>{m.name}</span>
+                  <span className={cx(shared.sub, styles.clip)}>{m.sub}</span>
+                </span>
+                {line && <span className={cx(shared.small, m.download.state === "failed" && styles.failed)}>{line}</span>}
+                {m.download.state === "ready" && <Ready />}
+                <span className={styles.size}>{m.size}</span>
               </span>
-              {line && <span className={cx(shared.small, m.download.state === "failed" && styles.failed)}>{line}</span>}
-              {m.download.state === "ready" && <Ready />}
-              <span className={styles.size}>{m.size}</span>
               <span className={styles.action}>
                 {status.downloaded.includes(m.id) && <DeleteButton id={m.id} name={m.name} asking={asking === m.id} onDelete={onDelete} />}
               </span>
@@ -251,28 +253,30 @@ export function AiSection() {
                       disabled={w.tooBig}
                       onChange={() => pick(w, i)}
                     />
-                    <span className={cx(shared.text, styles.modelText)}>
-                      <span className={styles.nameRow}>
-                        <span className={shared.name}>{w.name}</span>
-                        {w.recommended && <Pill variant="label">Recommended</Pill>}
-                      </span>
-                      <span className={cx(shared.sub, styles.clip, d.state === "failed" && styles.failed)}>
-                        {d.state === "failed" && (
-                          <span className={styles.warn}>
-                            <Icon icon={TriangleAlert} size={13} tone="due" />
+                    <span className={styles.main}>
+                      <span className={cx(shared.text, styles.modelText, styles.about)}>
+                        <span className={styles.nameRow}>
+                          <span className={shared.name}>{w.name}</span>
+                          {w.recommended && <Pill variant="label">Recommended</Pill>}
+                        </span>
+                        <span className={cx(shared.sub, styles.clip, d.state === "failed" && styles.failed)}>
+                          {d.state === "failed" && (
+                            <span className={styles.warn}>
+                              <Icon icon={TriangleAlert} size={13} tone="due" />
+                            </span>
+                          )}
+                          {modelLine(w)}
+                        </span>
+                        {showsProgress && (
+                          <span className={styles.bar}>
+                            <ProgressBar value={d.done / w.bytes} label={`${w.name} download`} />
                           </span>
                         )}
-                        {modelLine(w)}
                       </span>
-                      {showsProgress && (
-                        <span className={styles.bar}>
-                          <ProgressBar value={d.done / w.bytes} label={`${w.name} download`} />
-                        </span>
-                      )}
+                      {w.tooBig && <span className={shared.small}>Needs more memory</span>}
+                      {d.state === "ready" && <Ready />}
+                      {d.state !== "downloading" && <span className={styles.size}>{w.size}</span>}
                     </span>
-                    {w.tooBig && <span className={shared.small}>Needs more memory</span>}
-                    {d.state === "ready" && <Ready />}
-                    {d.state !== "downloading" && <span className={styles.size}>{w.size}</span>}
                   </label>
                   <span className={styles.action}>
                     {action && (
