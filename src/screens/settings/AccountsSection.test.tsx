@@ -212,6 +212,13 @@ describe("Accounts settings", () => {
     expect(rows[3]).toHaveTextContent("Signed out");
   });
 
+  it("shows a name or address in full on hover, for when a narrow window cuts it short", () => {
+    render(<AccountsSection />);
+    const row = screen.getAllByRole("option")[1];
+    expect(within(row).getByText("Personal")).toHaveAttribute("title", "Personal");
+    expect(within(row).getByText("maya.ross@fastmail.com")).toHaveAttribute("title", "maya.ross@fastmail.com");
+  });
+
   it("an account that can't sync says so instead of “Up to date”", () => {
     useSync.setState({ problems: { work: { problem: "offline", message: "no network" }, personal: { problem: "server", message: "refused" } } });
     render(<AccountsSection />);

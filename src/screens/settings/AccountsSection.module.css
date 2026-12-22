@@ -1,4 +1,5 @@
 .list {
+  container-type: inline-size;
   position: relative;
   isolation: isolate;
 }
@@ -80,10 +81,16 @@
   }
 }
 
-/* As wide as its text, so the dragged card can fit it. */
+/* As wide as its text, so the dragged card can fit it. Text with no room left ends in "…". */
 .card {
   flex: none;
   align-self: flex-start;
+  max-width: 100%;
+}
+
+.card > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .details {
@@ -98,7 +105,8 @@
   flex-direction: column;
   flex-shrink: 0;
   gap: 3px;
-  width: 260px;
+  /* In a narrow window this gives up its spare room first, down to what "Signed out" and its link need. */
+  width: clamp(176px, 100cqi - 380px, 260px);
 }
 
 .summary {

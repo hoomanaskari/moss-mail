@@ -111,8 +111,8 @@ export function AccountsSection() {
                   <AccountBadge letter={a.letter} color={a.color} size={28} />
                   <div className={shared.text}>
                     <span className={cx(shared.text, styles.card)} data-card>
-                      <span className={shared.name}>{a.name}</span>
-                      <span className={shared.small}>{a.address}</span>
+                      <span className={shared.name} title={a.name}>{a.name}</span>
+                      <span className={shared.small} title={a.address}>{a.address}</span>
                     </span>
                   </div>
                   <div className={styles.details} data-details>
