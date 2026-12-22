@@ -44,7 +44,8 @@ const emails = (n: number) => `${n} ${n === 1 ? "email" : "emails"} came to it`;
  * name each shows), the ones Moss found in your mail, and the ones whose mail goes to Blocked.
  */
 export function AddressesField({ account }: { account: Account }) {
-  const { addAddress, renameAddress, removeAddress, blockAddress, discoverAddresses } = useStore.getState();
+  const resend = account.connection?.provider === "resend";
+  const { makeDefault, addAddress, renameAddress, removeAddress, blockAddress, discoverAddresses } = useStore.getState();
   const [typed, setTyped] = useState("");
   const [problem, setProblem] = useState<string>();
   const [looking, setLooking] = useState(false);
@@ -54,7 +55,7 @@ export function AddressesField({ account }: { account: Account }) {
 
   const add = () => {
     const email = typed.trim().toLowerCase();
-    if (email === account.address.toLowerCase()) return setProblem(`That’s the address ${account.name} signs in with`);
+    if (email === account.address.toLowerCase()) return setProblem(resend ? "That’s already the default sender" : `That’s the address ${account.name} signs in with`);
     if (!isValidAddress(email)) return setProblem("That isn’t a full address, like hi@yourdomain.com");
     addAddress(account.id, email);
     setTyped("");
@@ -74,7 +75,7 @@ export function AddressesField({ account }: { account: Account }) {
           <li className={styles.row}>
             <Icon icon={AtSign} size={15} tone="ink-3" />
             <span className={styles.email}>{account.address}</span>
-            <span className={shared.small}>Signs in</span>
+            <span className={shared.small}>{resend ? "Default sender" : "Signs in"}</span>
           </li>
           {sending.map((a) => (
             <li key={a.email} className={styles.row}>
@@ -83,6 +84,9 @@ export function AddressesField({ account }: { account: Account }) {
               {a.source === "gmail" && <Pill variant="label">From Gmail</Pill>}
               <span className={styles.spacer} />
               <AddressName name={a.name} placeholder={account.senderName} email={a.email} onRename={(name) => renameAddress(account.id, a.email, name)} />
+              {resend && a.email.endsWith("@" + account.address.toLowerCase().split("@")[1]) && (
+                <Button variant="quiet" onClick={() => makeDefault(account.id, a.email)}>Make default</Button>
+              )}
               <Button variant="quiet" icon={X} aria-label={`Remove ${a.email}`} onClick={() => removeAddress(account.id, a.email)}>
                 Remove
               </Button>

@@ -71,6 +71,7 @@ export function fakeMail(overrides: Partial<MailBackend> = {}) {
     updateAccount: vi.fn(async () => {}),
     addAddress: vi.fn(async (): Promise<Account | undefined> => undefined),
     updateAddress: vi.fn(async (): Promise<Account | undefined> => undefined),
+    makeDefault: vi.fn(async (): Promise<Account | undefined> => undefined),
     removeAddress: vi.fn(async (): Promise<Account | undefined> => undefined),
     blockAddress: vi.fn(async (): Promise<Account | undefined> => undefined),
     discoverAddresses: vi.fn(async (): Promise<Account | undefined> => undefined),

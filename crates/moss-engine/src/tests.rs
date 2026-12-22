@@ -1460,6 +1460,9 @@ async fn accounts_can_be_renamed_reordered_and_removed() {
         login: None,
     };
     let second = s.engine.add_password_account(icloud).await.unwrap();
+    assert!(s.engine.update_account("icloud", AccountPatch {
+        default_sender: Some("other@icloud.com".into()), ..Default::default()
+    }).is_err());
     assert_eq!(second.account.color, moss_core::AccountColor::Personal);
     assert_eq!(second.connection.unwrap().summary, "iCloud · App password");
     s.engine.reorder_accounts(&["icloud".into(), "gmail".into()]).unwrap();
@@ -1473,7 +1476,7 @@ async fn accounts_can_be_renamed_reordered_and_removed() {
                 name: Some("Home".into()),
                 letter: Some("H".into()),
                 color: Some(moss_core::AccountColor::Sky),
-                sender_name: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1555,6 +1558,25 @@ async fn a_resend_account_connects_with_its_api_key() {
     assert_eq!(info.connection.unwrap().summary, "Resend · API key");
     settle().await;
     assert_eq!(s.connector.last_credential(), Some(Credential::ApiKey("re_123".into())));
+    let id = &info.account.id;
+    let promote = |email: &str| s.engine.update_account(id, serde_json::from_value(serde_json::json!({"defaultSender":email})).unwrap());
+    assert!(promote("unknown@rossstudio.art").is_err());
+    s.engine.add_address(id, "admin@other.art", None).unwrap();
+    assert!(promote("admin@other.art").is_err());
+    s.engine.remove_address(id, "admin@other.art").unwrap();
+    let admin = "admin@rossstudio.art";
+    s.engine.add_address(id, admin, Some("Admin")).unwrap();
+    assert_eq!(s.engine.shared.sender(&info.account, None).unwrap().email, "hello@rossstudio.art");
+    let changed = promote(admin).unwrap();
+    assert_eq!(s.engine.shared.sender(&changed.account, None).unwrap().email, admin);
+    promote("hello@rossstudio.art").unwrap();
+    promote(admin).unwrap();
+    assert_eq!(changed.account.address, admin);
+    assert_eq!(changed.account.sender_name, "Admin");
+    assert_eq!(changed.addresses[0].email, "hello@rossstudio.art");
+    assert!(s.engine.remove_address(id, "hello@rossstudio.art").unwrap().addresses.is_empty());
+    assert_eq!(s.engine.accounts().unwrap()[0].account.address, admin);
+    s.engine.remove_account(id).unwrap();
 }
 
 /// The provider's sign-in page coming back to Moss: the loopback redirect with a code.
@@ -4648,8 +4670,16 @@ async fn missing_connection_metadata_does_not_silently_abandon_a_saved_credentia
     let engine = cleanup_engine(&dir.path().join("mail.db"), secrets.clone());
     let connection = seed_cleanup_account(&engine, &secrets);
     engine.shared.store().set_setting("connection:b", None).unwrap();
+    let before = engine.accounts().unwrap();
+    let change = || engine.update_account("b", AccountPatch {
+        default_sender: Some("admin@example.com".into()), ..Default::default()
+    });
+    assert!(matches!(change(), Err(Error::UnknownAccount(_))));
     assert!(engine.remove_account("b").is_err());
-    assert_eq!(engine.accounts().unwrap().len(), 1);
+    engine.shared.store().set_setting("connection:b", Some("damaged")).unwrap();
+    assert!(matches!(change(), Err(Error::Server(_))));
+    assert!(matches!(engine.remove_account("b"), Err(Error::Invalid(_))));
+    assert_eq!(engine.accounts().unwrap(), before);
     assert!(secrets.load(&connection.secret).unwrap().is_some());
     assert!(!engine.credential_cleanup_status().unwrap().pending);
 }

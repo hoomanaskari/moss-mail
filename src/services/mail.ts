@@ -249,6 +249,7 @@ export interface MailBackend {
    */
   addAddress(accountId: string, email: string, name: string | undefined): Promise<Account | undefined>;
   updateAddress(accountId: string, email: string, name: string | undefined): Promise<Account | undefined>;
+  makeDefault(accountId: string, email: string): Promise<Account | undefined>;
   /** Off the account, or a suggestion said no to; Moss won't suggest it again. */
   removeAddress(accountId: string, email: string): Promise<Account | undefined>;
   /** Mail to it goes to the Blocked folder, here and on the server, or comes back. */
@@ -424,6 +425,7 @@ export const demoMail: MailBackend = {
   updateAccount: done,
   addAddress: unchanged,
   updateAddress: unchanged,
+  makeDefault: unchanged,
   removeAddress: unchanged,
   blockAddress: unchanged,
   discoverAddresses: unchanged,

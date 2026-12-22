@@ -356,6 +356,7 @@ pub struct AccountPatch {
     pub letter: Option<String>,
     pub color: Option<AccountColor>,
     pub sender_name: Option<String>,
+    pub default_sender: Option<String>,
 }
 
 /// What the engine runs on. The app passes the real ones; tests pass fakes.
@@ -923,7 +924,22 @@ impl Engine {
     }
 
     pub fn update_account(&self, id: &str, patch: AccountPatch) -> Result<AccountInfo> {
-        let mut account = self.shared.account(id)?;
+        let mut store = self.shared.store();
+        let mut account = store.accounts()?.into_iter().find(|a| a.id == id)
+            .ok_or_else(|| Error::UnknownAccount(id.into()))?;
+        if let Some(email) = patch.default_sender {
+            let json = store.setting(&connection_key(id))?.ok_or_else(|| Error::UnknownAccount(id.into()))?;
+            let connection: AccountConnection = serde_json::from_str(&json).map_err(|e| Error::Server(e.to_string()))?;
+            if connection.service != MailService::Resend
+                || moss_accounts::domain_of(&connection.email) != moss_accounts::domain_of(&email)
+                || store.accounts()?.iter().any(|a| a.address.eq_ignore_ascii_case(&email))
+            {
+                return Err(Error::Invalid("Choose another sender on this Resend domain.".into()));
+            }
+            store.promote_sender(id, &email)?;
+            drop(store);
+            return self.info(id);
+        }
         if let Some(name) = patch.name {
             account.name = name;
         }
@@ -936,7 +952,8 @@ impl Engine {
         if let Some(sender) = patch.sender_name {
             account.sender_name = sender;
         }
-        self.shared.store().upsert_account(&account)?;
+        store.upsert_account(&account)?;
+        drop(store);
         self.info(id)
     }
 
@@ -973,7 +990,11 @@ impl Engine {
             return Err(Error::Invalid("This account's connection is missing. Restore it before removing the account so its saved sign-in can be retired safely.".into()));
         }
         if let (Some(account), Some(connection)) = (&account, &connection) {
-            if !account.address.eq_ignore_ascii_case(&connection.email) {
+            // The original email still identifies the API key. Check the exact sender
+            // recorded with that key when a Resend account changed its default.
+            if !account.address.eq_ignore_ascii_case(&connection.email)
+                && !(connection.service == MailService::Resend && store.matches_sender(id, &account.address)?)
+            {
                 return Err(Error::Invalid("This account's connection belongs to another address. Restore the matching connection before removing it.".into()));
             }
         }

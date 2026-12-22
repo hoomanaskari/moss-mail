@@ -242,6 +242,47 @@ impl Store {
         Ok(())
     }
 
+    /// Keep the original credential identity in the connection. Only the sender changes.
+    pub fn matches_sender(&self, id: &str, email: &str) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM settings WHERE key = ?1 AND json_extract(value, '$.defaultSender') = ?2)",
+            params![format!("connection:{id}"), email], |row| row.get(0),
+        )?)
+    }
+
+    /// Swap an active alias with the default in one commit. Keep per-address
+    /// signature settings on the hidden row so they follow the email on a swap back.
+    pub fn promote_sender(&mut self, id: &str, email: &str) -> Result<()> {
+        self.delivery_transaction(|store| {
+            let old = primary(&store.conn, id)?;
+            let changed = store.conn.execute(
+                "UPDATE account_addresses SET state = 'dismissed'
+                 WHERE account_id = ?1 AND email = ?2 AND state = 'added' AND blocked = 0",
+                params![id, email],
+            )?;
+            found(changed, email.into())?;
+            store.conn.execute(
+                &format!("INSERT INTO account_addresses (account_id, email, name, state, source, position)
+                    SELECT ?1, ?2, sender_name, 'added', 'you', {NEXT} FROM accounts WHERE id = ?1
+                    ON CONFLICT(account_id, email) DO UPDATE SET state = 'added', name = excluded.name"),
+                params![id, old],
+            )?;
+            store.conn.execute(
+                "UPDATE accounts SET address = ?2, sender_name = coalesce(
+                    (SELECT name FROM account_addresses WHERE account_id = ?1 AND email = ?2), sender_name)
+                 WHERE id = ?1", params![id, email],
+            )?;
+            store.conn.execute(
+                "UPDATE settings SET value = json_set(value, '$.defaultSender', ?2) WHERE key = ?1",
+                params![format!("connection:{id}"), email],
+            )?;
+            if !store.matches_sender(id, email)? || primary(&store.conn, id)? != email || !is_added(&store.conn, id, &old)? {
+                return Err(Error::Invalid("Could not save the default sender.".into()));
+            }
+            Ok(())
+        })
+    }
+
     /// The sender name for mail from an address; blank for the account's own.
     pub fn update_address(
         &mut self,
@@ -493,6 +534,34 @@ mod tests {
 
     fn summary(store: &Store, thread: &str) -> ThreadSummary {
         store.thread(thread, NOV_1).unwrap().unwrap().summary
+    }
+
+    #[test]
+    fn changing_sender_rolls_back_each_refused_write() {
+        for operation in ["UPDATE ON account_addresses", "INSERT ON account_addresses",
+                          "UPDATE ON accounts", "UPDATE ON settings"] {
+            let mut store = icloud();
+            store.add_address("work", HI, None).unwrap();
+            store.set_setting("connection:work", Some("{}")).unwrap();
+            store.conn.execute_batch(&format!(
+                "CREATE TRIGGER refuse BEFORE {operation} BEGIN SELECT RAISE(ABORT, 'refused'); END;"
+            )).unwrap();
+            assert!(store.promote_sender("work", HI).is_err());
+            assert_eq!(store.accounts().unwrap()[0].address, "maya@icloud.com");
+            assert_eq!(store.addresses("work").unwrap()[0].email, HI);
+            assert!(!store.matches_sender("work", HI).unwrap());
+        }
+    }
+
+    #[test]
+    fn changing_sender_rolls_back_without_a_connection() {
+        let mut store = icloud();
+        store.add_address("work", HI, None).unwrap();
+        assert!(store.promote_sender("work", HI).is_err());
+        assert_eq!(store.accounts().unwrap()[0].address, "maya@icloud.com");
+        assert_eq!(store.addresses("work").unwrap()[0].email, HI);
+        store.set_setting("connection:work", Some("broken")).unwrap();
+        assert!(store.matches_sender("work", HI).is_err());
     }
 
     #[test]

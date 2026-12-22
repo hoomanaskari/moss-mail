@@ -218,6 +218,7 @@ interface State {
   addAddress(accountId: string, email: string, name?: string): void;
   /** The name mail from this address shows; blank for the account's sender name. */
   renameAddress(accountId: string, email: string, name: string): void;
+  makeDefault(accountId: string, email: string): void;
   /** Takes an address off the account, or says no to a suggested one. Moss won't suggest it again. */
   removeAddress(accountId: string, email: string): void;
   /** Mail to this address goes to Blocked (or comes back), here and on the server. */
@@ -1037,6 +1038,21 @@ export const useStore = create<State>()((set, get) => ({
         }),
       }),
       () => mail().updateAddress(accountId, email, trimmed),
+    );
+  },
+
+  makeDefault: (accountId, email) => {
+    changeAccount(
+      accountId,
+      (a) => ({
+        ...a,
+        address: email,
+        senderName: a.addresses?.find((x) => x.email === email)?.name ?? a.senderName,
+        addresses: a.addresses?.map((x) => x.email === email
+          ? { ...x, email: a.address.toLowerCase(), name: a.senderName, source: "you", seen: 0 }
+          : x),
+      }),
+      () => mail().makeDefault(accountId, email),
     );
   },
 

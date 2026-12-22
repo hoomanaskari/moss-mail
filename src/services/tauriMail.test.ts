@@ -98,6 +98,8 @@ describe("the desktop mail backend", () => {
     expect(invoke).toHaveBeenLastCalledWith("update_address", { account: "icloud", email: "hi@rossstudio.art", name: "Studio" });
     await tauriMail.updateAddress("icloud", "hi@rossstudio.art", undefined);
     expect(invoke).toHaveBeenLastCalledWith("update_address", { account: "icloud", email: "hi@rossstudio.art", name: null });
+    await tauriMail.makeDefault("studio", "admin@x.io");
+    expect(invoke).toHaveBeenLastCalledWith("update_account", { id: "studio", patch: { defaultSender: "admin@x.io" } });
     await tauriMail.removeAddress("icloud", "hi@rossstudio.art");
     expect(invoke).toHaveBeenLastCalledWith("remove_address", { account: "icloud", email: "hi@rossstudio.art" });
     await tauriMail.blockAddress("icloud", "shop@mayaross.me", true);

@@ -251,6 +251,22 @@ describe("Outlook", () => {
 });
 
 describe("Resend", () => {
+  it("asks for a sender when the key lists only domains", async () => {
+    at({ provider: "resend" });
+    setup.checkResendKey = async () => [{ name: "x.io", detail: "Verified", active: true, addresses: [] }];
+    render(<AddAccountScreen />);
+    await act(() => f().checkResendKey("re_1234567"));
+    act(() => f().toggleDomain(0));
+    const button = screen.getByRole("button", { name: /Connect 1 domain/ });
+    expect(button).toBeDisabled();
+    const input = screen.getByLabelText("Default sender");
+    fireEvent.change(input, { target: { value: "bad name" } });
+    expect(button).toBeDisabled();
+    fireEvent.change(input, { target: { value: "admin" } });
+    fireEvent.click(button);
+    await waitFor(() => expect(f().connected?.address).toBe("admin@x.io"));
+  });
+
   it("checks a pasted key, then picks domains with the keyboard", async () => {
     at({ provider: "resend" });
     render(<AddAccountScreen />);

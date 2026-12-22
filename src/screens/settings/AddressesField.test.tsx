@@ -42,6 +42,26 @@ beforeEach(() => resetStore([thread("x", { accountId: "icloud" })], [work, iclou
 afterEach(() => setMail(demoMail));
 
 describe("AddressesField", () => {
+  it("can keep only admin on a Resend account", async () => {
+    const user = userEvent.setup();
+    resetStore([], [{ ...icloud, connection: { provider: "resend", summary: "Resend" }, address: "hello@x.io",
+      addresses: [address("admin@x.io", { name: "Admin" }), address("test@y.io")] }]);
+    const { rerender } = shown();
+    expect(screen.getByText("Default sender")).toBeInTheDocument();
+    expect(screen.queryByText("Signs in")).toBeNull();
+    await user.type(screen.getByLabelText("Another address"), "hello@x.io{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("already the default sender");
+    expect(screen.getAllByText("Make default")).toHaveLength(1);
+    await user.click(screen.getByText("Make default"));
+    expect(account()).toMatchObject({ address: "admin@x.io", senderName: "Admin" });
+    rerender(<AddressesField account={account()} />);
+    for (const email of ["hello@x.io", "test@y.io"]) await user.click(screen.getByLabelText("Remove " + email));
+    expect(account().addresses).toEqual([]);
+    s().addAddress("icloud", "team@x.io");
+    s().makeDefault("icloud", "team@x.io");
+    expect(account()).toMatchObject({ address: "team@x.io", senderName: "Admin" });
+  });
+
   it("lists the address the account signs in with, then the ones you send from", () => {
     shown();
     const list = screen.getByRole("list", { name: "Addresses you send from" });

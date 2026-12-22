@@ -22,8 +22,15 @@ export type SetupError = "rejected" | "admin-approval" | "failed";
 
 export interface ResendChoice extends ResendDomain {
   chosen: boolean;
+  sender?: string;
   /** Receive mail for one address only, e.g. "me"; null for all addresses. */
   only: string | null;
+}
+
+/** The desktop API lists domains without mailboxes. Require an explicit local part. */
+export function resendSender(domain: ResendChoice) {
+  const local = (domain.sender ?? domain.only ?? domain.addresses[0] ?? "").trim();
+  return /^[^\s@<>,;"()[\]]+$/.test(local) ? `${local}@${domain.name}` : undefined;
 }
 
 export interface Connected {
@@ -78,6 +85,7 @@ interface AddAccountState {
   setServer(which: keyof ServerSettings, patch: Partial<Server>): void;
   checkResendKey(key: string): Promise<void>;
   toggleDomain(index: number): void;
+  setSender(index: number, sender: string): void;
   setDomainAddresses(index: number, only: string | null): void;
   moveDomainCursor(step: 1 | -1): void;
   cycleColor(step: 1 | -1): void;
@@ -254,7 +262,8 @@ export const useAddAccount = create<AddAccountState>()((set, get) => {
         const chosen = s.resend.domains.filter((d) => d.chosen);
         if (s.resend.status !== "works" || !chosen.length) return;
         const first = chosen[0];
-        const address = `${first.only ?? first.addresses[0] ?? "hello"}@${first.name}`;
+        const address = resendSender(first);
+        if (!address) return;
         const run = ++attempt;
         set({ busy: true, error: undefined, errorMessage: undefined });
         const result = await accountSetup().connectResend({ key: s.resend.key, address });
@@ -305,6 +314,9 @@ export const useAddAccount = create<AddAccountState>()((set, get) => {
       set((s) => ({
         resend: { ...s.resend, domains: s.resend.domains.map((d, i) => (i === index ? { ...d, chosen: !d.chosen } : d)) },
       })),
+
+    setSender: (index, sender) =>
+      set((s) => ({ resend: { ...s.resend, domains: s.resend.domains.map((d, i) => (i === index ? { ...d, sender } : d)) } })),
 
     setDomainAddresses: (index, only) =>
       set((s) => ({ resend: { ...s.resend, domains: s.resend.domains.map((d, i) => (i === index ? { ...d, only } : d)) } })),

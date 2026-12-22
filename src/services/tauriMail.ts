@@ -302,6 +302,7 @@ export const tauriMail: MailBackend = {
   updateAccount: (id, patch) => invoke("update_account", { id, patch }),
   addAddress: async (account, email, name) => toAccount(await invoke<RustAccount>("add_address", { account, email, name: name ?? null })),
   updateAddress: async (account, email, name) => toAccount(await invoke<RustAccount>("update_address", { account, email, name: name ?? null })),
+  makeDefault: async (id, email) => toAccount(await invoke<RustAccount>("update_account", { id, patch: { defaultSender: email } })),
   removeAddress: async (account, email) => toAccount(await invoke<RustAccount>("remove_address", { account, email })),
   blockAddress: async (account, email, blocked) => toAccount(await invoke<RustAccount>("block_address", { account, email, blocked })),
   discoverAddresses: async (account) => toAccount(await invoke<RustAccount>("discover_addresses", { account })),

@@ -5,7 +5,7 @@ import { Button, Icon, TextInput } from "../../design-system/atoms";
 import { Field, ProviderKind, ScreenHeading, SectionHeader, ShortcutHint } from "../../design-system/molecules";
 import { DomainList } from "../../design-system/organisms";
 import { FlowLayout } from "../../design-system/templates";
-import { useAddAccount } from "../../state/addAccount";
+import { resendSender, useAddAccount } from "../../state/addAccount";
 import styles from "./AddAccount.module.css";
 import { Footnote, SetupProblem } from "./parts";
 
@@ -19,6 +19,8 @@ export function maskKey(key: string) {
 export function ResendSignIn() {
   const f = useAddAccount();
   const { letter, name } = providerById("resend");
+  const senderId = useId();
+  const first = f.resend.domains.find((d) => d.chosen);
   const keyId = useId();
   const [editing, setEditing] = useState(false);
   const { status, domains, key, cursor } = f.resend;
@@ -80,11 +82,18 @@ export function ResendSignIn() {
             onAddresses={f.setDomainAddresses}
             onCursor={(i) => useAddAccount.setState((s) => ({ resend: { ...s.resend, cursor: i } }))}
           />
+          {first && !first.addresses.length && (
+            <Field label="Default sender" htmlFor={senderId}>
+              <TextInput id={senderId} autoComplete="off" placeholder="admin"
+                value={first.sender ?? ""} trailing={<span>@{first.name}</span>}
+                onChange={(e) => f.setSender(domains.indexOf(first), e.target.value)} />
+            </Field>
+          )}
         </>
       )}
       <SetupProblem />
       <div className={styles.actions}>
-        <Button variant="primary" size="lg" shortcut="↵" disabled={!chosen} busy={f.busy} onClick={() => void f.connect()}>
+        <Button variant="primary" size="lg" shortcut="↵" disabled={!first || !resendSender(first)} busy={f.busy} onClick={() => void f.connect()}>
           {f.busy ? "Connecting…" : chosen ? `Connect ${chosen} ${chosen === 1 ? "domain" : "domains"}` : "Connect"}
         </Button>
         {status === "works" && <ShortcutHint keys="Space" label="Choose or skip a domain" />}

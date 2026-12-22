@@ -467,7 +467,7 @@ describe("edge cases", () => {
     expect(f().stage).toBe("provider");
   });
 
-  it("a Resend domain with no addresses seen sends as hello@, and a first account has no sender name yet", async () => {
+  it("a Resend domain with no addresses requires a sender, and a first account has no sender name yet", async () => {
     resetStore([], []);
     s().openAddAccount();
     setAccountSetup(fakeSetup({ checkResendKey: vi.fn(async () => [{ name: "x.io", detail: "Verified", addresses: [], active: true }]) }));
@@ -475,7 +475,12 @@ describe("edge cases", () => {
     await f().checkResendKey("re_1234567");
     f().toggleDomain(0);
     await f().connect();
-    expect(f().connected?.address).toBe("hello@x.io");
+    expect(f().connected).toBeFalsy();
+    f().setSender(1, "ignored");
+    expect(f().resend.domains[0].sender).toBeUndefined();
+    f().setSender(0, "admin");
+    await f().connect();
+    expect(f().connected?.address).toBe("admin@x.io");
     f().finish();
     expect(s().accounts[0].senderName).toBe("");
   });

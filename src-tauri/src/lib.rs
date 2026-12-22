@@ -2413,8 +2413,24 @@ mod tests {
             let text = refused.as_str().unwrap_or_default();
             assert!(text.contains(&format!("invalid args `{arg}` for command `{command}`")), "{command}: {refused}");
         }
+        // Bad sender choices must fail before any account or alias can be changed.
+        let before = a.call("accounts", json!({})).unwrap();
+        for (command, field) in [
+            ("add_address", "name"), ("update_address", "name"),
+            ("block_address", "blocked"), ("set_address_signatures", "choice"),
+        ] {
+            let bad = json!({"account": "icloud", "email": "admin@example.org", field: [[]]});
+            let error = a.call(command, bad).unwrap_err();
+            assert!(error.as_str().unwrap().contains(&format!("invalid args `{field}`")));
+        }
+        let bad = json!({"id":"icloud", "patch":{"defaultSender":false}});
+        assert!(a.call("update_account", bad).unwrap_err().as_str().unwrap().contains("invalid args `patch`"));
+        assert_eq!(a.call("accounts", json!({})).unwrap(), before);
         // With the first one right, the next is checked too.
         let second = [
+            ("add_address", "account", "email"), ("update_address", "account", "email"),
+            ("block_address", "account", "email"), ("set_address_signatures", "account", "email"),
+            ("remove_account", "id", "discardServerChanges"),
             ("add_resend_account", "key", "email"), ("remove_address", "account", "email"),
             ("allow_images", "account", "email"), ("forget_sender_rule", "account", "sender"),
             ("pick_recipient", "typed", "email"),
