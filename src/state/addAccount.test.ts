@@ -226,7 +226,7 @@ describe("other IMAP", () => {
 });
 
 describe("Resend", () => {
-  it("checks the key, starts with no domain chosen, and connects the ones you choose", async () => {
+  it("checks the key, starts with no domain chosen, and connects only the last domain you choose", async () => {
     setAccountSetup(fakeSetup({ checkResendKey: demoSetup.checkResendKey }));
     vi.useFakeTimers();
     f().pick(5);
@@ -238,7 +238,7 @@ describe("Resend", () => {
     expect(f().resend.domains.map((d) => d.chosen)).toEqual([false, false, false]);
     f().toggleDomain(2);
     f().toggleDomain(1);
-    expect(f().resend.domains.map((d) => d.chosen)).toEqual([false, true, true]);
+    expect(f().resend.domains.map((d) => d.chosen)).toEqual([false, true, false]);
     f().setDomainAddresses(1, "me");
     expect(f().resend.domains[1].only).toBe("me");
     f().moveDomainCursor(1);

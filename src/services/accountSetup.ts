@@ -55,9 +55,9 @@ export interface AccountSetup {
   /** Looks the email's domain up in Mozilla's list of providers (ISPDB). */
   findServerSettings(email: string): Promise<ServerSettings | null>;
   /** Checks a Resend API key and lists its domains, or says what's wrong with it. */
-  checkResendKey(key: string): Promise<ResendDomain[] | string>;
+  checkResendKey(key: string, sourceAccount?: string): Promise<ResendDomain[] | string>;
   /** Saves a Resend account that sends and receives as `address`. */
-  connectResend(req: { key: string; address: string }): Promise<SignInResult>;
+  connectResend(req: { key: string; sourceAccount?: string; address: string }): Promise<SignInResult>;
   syncProgress(address: string): SyncSnapshot;
   /** The sign-in page for Outlook, to open again or copy. */
   signInLink(): string;
@@ -99,9 +99,9 @@ export const demoSetup: AccountSetup = {
     await wait(300);
     return knownServers[email.split("@")[1]?.toLowerCase() ?? ""] ?? null;
   },
-  async checkResendKey(key) {
+  async checkResendKey(key, sourceAccount) {
     await wait(300);
-    return /^re_\w{6,}/.test(key) ? demoDomains : badResendKey;
+    return sourceAccount || /^re_\w{6,}/.test(key) ? demoDomains : badResendKey;
   },
   connectResend: async () => ({ ok: true }),
   syncProgress: () => ({ done: 1240, total: 1930, folders: 14, recent: 0.64, oldestYear: 2016 }),

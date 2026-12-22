@@ -251,6 +251,56 @@ describe("Outlook", () => {
 });
 
 describe("Resend", () => {
+  it("offers the saved connection without exposing its key and allows switching", async () => {
+    setup.checkResendKey = vi.fn(async () => demoDomains);
+    setup.connectResend = vi.fn(async () => ({ ok: true } as const));
+    f().pick(5);
+    render(<AddAccountScreen />);
+    const select = screen.getByRole("combobox", { name: "Resend connection" });
+    expect(select).toHaveValue("studio");
+    expect(screen.queryByLabelText("API key")).toBeNull();
+    await screen.findByText("mayaross.dev");
+    expect(setup.checkResendKey).toHaveBeenCalledWith("", "studio");
+    const user = userEvent.setup();
+    await navigator.clipboard.writeText("re_1234567");
+    await user.keyboard("{Meta>}v{/Meta}");
+    expect(select).toHaveValue("studio");
+    await user.selectOptions(select, "");
+    expect(screen.getByLabelText("API key")).toHaveValue("");
+    expect(screen.queryByText("mayaross.dev")).toBeNull();
+    await user.selectOptions(select, "studio");
+    await user.click(await screen.findByRole("checkbox", { name: "mayaross.dev" }));
+    await user.click(screen.getByRole("button", { name: /Connect 1 domain/ }));
+    expect(setup.connectResend).toHaveBeenCalledWith({ key: "", sourceAccount: "studio", address: expect.stringMatching(/@mayaross.dev$/) });
+  });
+
+  it("offers multiple connections explicitly and ignores late domain results", async () => {
+    const studio = s().accounts.find((a) => a.id === "studio")!;
+    useStore.setState({ accounts: [studio, { ...studio, id: "second", address: "another@example.org" }] });
+    let finish!: (value: typeof demoDomains) => void;
+    setup.checkResendKey = vi.fn(() => new Promise<typeof demoDomains>((resolve) => { finish = resolve; }));
+    f().pick(5);
+    render(<AddAccountScreen />);
+    expect(setup.checkResendKey).not.toHaveBeenCalled();
+    const select = screen.getByRole("combobox", { name: "Resend connection" });
+    const user = userEvent.setup();
+    await user.selectOptions(select, "second");
+    expect(setup.checkResendKey).toHaveBeenCalledWith("", "second");
+    await user.selectOptions(select, "");
+    await act(async () => finish(demoDomains));
+    expect(screen.queryByText("mayaross.dev")).toBeNull();
+    expect(screen.getByLabelText("API key")).toHaveValue("");
+  });
+
+  it("asks for a new key if there is no saved Resend connection", () => {
+    useStore.setState({ accounts: [] });
+    f().pick(5);
+    render(<AddAccountScreen />);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByLabelText("API key")).toHaveValue("");
+    expect(screen.getByText(/Paste a full-access API key/)).toBeInTheDocument();
+  });
+
   it("asks for a sender when the key lists only domains", async () => {
     at({ provider: "resend" });
     setup.checkResendKey = async () => [{ name: "x.io", detail: "Verified", active: true, addresses: [] }];
@@ -281,7 +331,7 @@ describe("Resend", () => {
     (document.activeElement as HTMLElement).blur();
     expect(footer()).not.toHaveTextContent(/Move|J K/);
     await user.keyboard("jJ{ArrowDown} {ArrowDown}kK{ArrowUp}{ArrowUp} ");
-    expect(f().resend.domains.map((d) => d.chosen)).toEqual([true, true, false]);
+    expect(f().resend.domains.map((d) => d.chosen)).toEqual([true, false, false]);
     expect(f().resend.cursor).toBe(0);
     await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
     expect(screen.getByRole("combobox", { name: "Addresses for rossstudio.art" })).toHaveFocus();
@@ -292,9 +342,10 @@ describe("Resend", () => {
     expect(f().resend.cursor).toBe(2);
     await user.click(screen.getByText("mayaross.dev"));
     expect(f().resend.cursor).toBe(1);
+    await user.click(screen.getByRole("checkbox", { name: "rossstudio.art" }));
     await user.selectOptions(screen.getByRole("combobox", { name: "Addresses for rossstudio.art" }), "maya");
-    expect(screen.getByText("3 of 3 chosen")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Connect 3 domains/ }));
+    expect(screen.getByText("1 of 3 chosen")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Connect 1 domain/ }));
     expect(f().connected?.address).toBe("maya@rossstudio.art");
   });
 
@@ -310,7 +361,7 @@ describe("Resend", () => {
   it("says which key to make before you paste one", () => {
     at({ provider: "resend" });
     render(<AddAccountScreen />);
-    expect(screen.getByText("Paste an API key with Full access, then pick which domains Moss should receive mail for.")).toBeInTheDocument();
+    expect(screen.getByText(/Reuse a saved connection/)).toBeInTheDocument();
     expect(screen.getByText("Full access, all domains · resend.com/api-keys")).toBeInTheDocument();
   });
 

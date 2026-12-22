@@ -80,7 +80,7 @@ export const addAccountScenes: Record<string, Scene> = {
       key: "re_example_not_a_real_api_key",
       status: "works",
       cursor: 0,
-      domains: demoDomains.map((d) => ({ ...d, chosen: d.active, only: d.name === "mayaross.dev" ? "me" : null })),
+      domains: demoDomains.map((d) => ({ ...d, chosen: d.name === "mayaross.dev", only: d.name === "mayaross.dev" ? "me" : null })),
     },
   }),
   "add-account-imap": at(/Connect your email/, {

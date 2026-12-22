@@ -84,8 +84,9 @@ async fn add_password_account(
 async fn check_resend_key(
     engine: State<'_, Engine>,
     key: String,
+    source_account: Option<String>,
 ) -> Result<Vec<moss_accounts::ResendDomain>> {
-    engine.check_resend_key(&key).await
+    engine.check_resend_key(key, source_account).await
 }
 
 /// Outlook, or Gmail with your own client: the page to open in the browser.
@@ -105,8 +106,9 @@ async fn add_resend_account(
     engine: State<'_, Engine>,
     key: String,
     email: String,
+    source_account: Option<String>,
 ) -> Result<AccountInfo> {
-    engine.add_resend_account(&key, &email).await
+    engine.add_resend_account(key, &email, source_account).await
 }
 
 #[tauri::command]
@@ -2341,6 +2343,8 @@ mod tests {
         assert_eq!(a.kind("send", json!({"draft": draft})), "noRecipients");
         let request = json!({"service": "gmail", "email": "nope", "password": "x"});
         assert_eq!(a.kind("add_password_account", json!({"request": request})), "invalidEmail");
+        assert_eq!(a.kind("check_resend_key", json!({"key":"","sourceAccount":"missing"})), "unknownAccount");
+        assert_eq!(a.kind("add_resend_account", json!({"key":"","sourceAccount":"missing","email":"a@b.test"})), "unknownAccount");
         assert_eq!(a.kind("check_resend_key", json!({"key": " "})), "invalidResendKey");
         assert_eq!(
             a.kind("add_resend_account", json!({"key": "", "email": "nope"})),
@@ -2412,6 +2416,11 @@ mod tests {
             let refused = a.call(command, json!({ arg: [[]] })).unwrap_err();
             let text = refused.as_str().unwrap_or_default();
             assert!(text.contains(&format!("invalid args `{arg}` for command `{command}`")), "{command}: {refused}");
+        }
+        for command in ["check_resend_key", "add_resend_account"] {
+            let bad = json!({"key":"", "email":"me@example.test", "sourceAccount":false});
+            let refused = a.call(command, bad).unwrap_err();
+            assert!(refused.as_str().unwrap().contains("invalid args `sourceAccount`"));
         }
         // Bad sender choices must fail before any account or alias can be changed.
         let before = a.call("accounts", json!({})).unwrap();

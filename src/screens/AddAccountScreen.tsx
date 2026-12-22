@@ -98,7 +98,9 @@ function pasteIntoField() {
   target?.focus();
   void navigator.clipboard?.readText().then((text) => {
     const f = useAddAccount.getState();
-    if (f.provider === "resend") void f.checkResendKey(text);
+    if (f.provider === "resend") {
+      if (!f.resend.sourceAccount && !f.busy) void f.checkResendKey(text);
+    }
     else f.setField(f.advanced ? "clientId" : "password", text);
   });
 }

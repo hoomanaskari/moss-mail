@@ -1529,9 +1529,9 @@ async fn missing_things_are_errors() {
     assert!(s.engine.done_threads(Some("nobody"), 10).unwrap().is_empty());
     let err = s.engine.discover("not an address").await.unwrap_err();
     assert_eq!(serde_json::to_value(&err).unwrap()["kind"], "invalidEmail");
-    let err = s.engine.check_resend_key(" ").await.unwrap_err();
+    let err = s.engine.check_resend_key(" ".into(), None).await.unwrap_err();
     assert_eq!(serde_json::to_value(&err).unwrap()["kind"], "invalidResendKey");
-    assert!(s.engine.add_resend_account("", "a@b.co").await.is_err());
+    assert!(s.engine.add_resend_account("".into(), "a@b.co", None).await.is_err());
 }
 
 // Real time: the HTTP client's timeout would fire at once in paused time.
@@ -1541,7 +1541,7 @@ async fn a_resend_account_connects_with_its_api_key() {
     Mock::given(method("GET"))
         .and(path("/domains"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data": [{"name": "rossstudio.art", "status": "verified"}]
+            "data": [{"name": "rossstudio.art", "status": "verified"}, {"name":"second.test","status":"verified"}]
         })))
         .mount(&server)
         .await;
@@ -1552,9 +1552,9 @@ async fn a_resend_account_connects_with_its_api_key() {
         Arc::new(MemorySecretStore::new()),
         endpoints,
     );
-    let domains = s.engine.check_resend_key("re_123").await.unwrap();
+    let domains = s.engine.check_resend_key("re_123".into(), None).await.unwrap();
     assert_eq!(domains[0].name, "rossstudio.art");
-    let info = s.engine.add_resend_account("re_123", "hello@rossstudio.art").await.unwrap();
+    let info = s.engine.add_resend_account("re_123".into(), "hello@rossstudio.art", None).await.unwrap();
     assert_eq!(info.connection.unwrap().summary, "Resend · API key");
     settle().await;
     assert_eq!(s.connector.last_credential(), Some(Credential::ApiKey("re_123".into())));
@@ -1576,7 +1576,17 @@ async fn a_resend_account_connects_with_its_api_key() {
     assert_eq!(changed.addresses[0].email, "hello@rossstudio.art");
     assert!(s.engine.remove_address(id, "hello@rossstudio.art").unwrap().addresses.is_empty());
     assert_eq!(s.engine.accounts().unwrap()[0].account.address, admin);
+    let source = Some(id.clone());
+    assert_eq!(s.engine.check_resend_key(String::new(), source.clone()).await.unwrap()[1].name, "second.test");
+    let second = s.engine.add_resend_account(String::new(), "me@second.test", source).await.unwrap();
     s.engine.remove_account(id).unwrap();
+    let saved = Some(second.account.id.clone());
+    assert_eq!(s.engine.resend_key(String::new(), saved.clone()).unwrap(), "re_123");
+    let connection = s.engine.shared.connection(&second.account.id).unwrap();
+    s.engine.shared.accounts.forget(&connection).unwrap();
+    assert!(s.engine.resend_key(String::new(), saved).is_err());
+    let gmail = s.gmail().await;
+    assert!(s.engine.resend_key(String::new(), Some(gmail.account.id)).is_err());
 }
 
 /// The provider's sign-in page coming back to Moss: the loopback redirect with a code.

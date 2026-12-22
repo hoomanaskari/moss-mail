@@ -61,7 +61,9 @@ impl Connector for NetConnector {
         credential: &Credential,
     ) -> Result<Arc<dyn Provider>, Error> {
         if let Credential::ApiKey(key) = credential {
-            let provider = ResendProvider::new(key.as_str().into())
+            let domain = moss_accounts::domain_of(&connection.email)
+                .ok_or_else(|| Error::Invalid("Invalid Resend account address".into()))?;
+            let provider = ResendProvider::new(key.as_str().into(), &domain)
                 .map_err(|e| Error::Server(e.to_string()))?;
             return Ok(Arc::new(provider));
         }
@@ -178,6 +180,9 @@ mod tests {
         let resend =
             net.provider(&connection(MailService::Resend), &Credential::ApiKey("re_x".into()));
         assert!(!resend.unwrap().capabilities().server_flags);
+        let mut invalid = connection(MailService::Resend);
+        invalid.email.clear();
+        assert!(net.provider(&invalid, &Credential::ApiKey("re_x".into())).is_err());
         let mut bare = connection(MailService::Imap);
         bare.servers = None;
         let err = net.provider(&bare, &Credential::Password("x".into())).err().unwrap();

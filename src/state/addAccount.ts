@@ -33,6 +33,10 @@ export function resendSender(domain: ResendChoice) {
   return /^[^\s@<>,;"()[\]]+$/.test(local) ? `${local}@${domain.name}` : undefined;
 }
 
+export function resendConnections(accounts: Account[]) {
+  return accounts.filter((a) => a.connection?.provider === "resend" && !a.connection.signedOut);
+}
+
 export interface Connected {
   id: string;
   name: string;
@@ -67,7 +71,7 @@ interface AddAccountState {
   saved?: Account;
   imap: { status: "idle" | "found" | "not-found"; servers: ServerSettings };
   /** `problem`: what's wrong with the key, when it's "bad". */
-  resend: { key: string; status: "idle" | "works" | "bad"; problem?: string; domains: ResendChoice[]; cursor: number };
+  resend: { sourceAccount?: string; key: string; status: "idle" | "works" | "bad"; problem?: string; domains: ResendChoice[]; cursor: number };
   connected?: Connected;
   /** On the AI step: the choice under the cursor (recommended first). */
   aiChoice: number;
@@ -83,7 +87,7 @@ interface AddAccountState {
   connect(): Promise<void>;
   lookUpServers(email: string): Promise<void>;
   setServer(which: keyof ServerSettings, patch: Partial<Server>): void;
-  checkResendKey(key: string): Promise<void>;
+  checkResendKey(key: string, sourceAccount?: string): Promise<void>;
   toggleDomain(index: number): void;
   setSender(index: number, sender: string): void;
   setDomainAddresses(index: number, only: string | null): void;
@@ -222,6 +226,10 @@ export const useAddAccount = create<AddAccountState>()((set, get) => {
       const i = index ?? get().cursor;
       attempt++;
       set({ ...fresh(), cursor: i, stage: "sign-in", provider: providers[i].id });
+      if (providers[i].id === "resend") {
+        const saved = resendConnections(useStore.getState().accounts);
+        if (saved.length === 1) void get().checkResendKey("", saved[0].id);
+      }
       if (providers[i].id === "outlook") void signIn();
     },
 
@@ -266,7 +274,7 @@ export const useAddAccount = create<AddAccountState>()((set, get) => {
         if (!address) return;
         const run = ++attempt;
         set({ busy: true, error: undefined, errorMessage: undefined });
-        const result = await accountSetup().connectResend({ key: s.resend.key, address });
+        const result = await accountSetup().connectResend({ key: s.resend.key, sourceAccount: s.resend.sourceAccount, address });
         if (run !== attempt) return;
         if (result.ok) return connected(address, result.account);
         return set({ busy: false, ...failure(result) });
@@ -299,9 +307,12 @@ export const useAddAccount = create<AddAccountState>()((set, get) => {
     setServer: (which, patch) =>
       set((s) => ({ imap: { ...s.imap, servers: { ...s.imap.servers, [which]: { ...s.imap.servers[which], ...patch } } } })),
 
-    checkResendKey: async (key) => {
-      set((s) => ({ resend: { ...s.resend, key, status: "idle" } }));
-      const domains = await accountSetup().checkResendKey(key);
+    checkResendKey: async (key, sourceAccount) => {
+      const run = ++attempt;
+      set({ resend: { ...fresh().resend, sourceAccount, key }, error: undefined, errorMessage: undefined });
+      if (!key && !sourceAccount) return;
+      const domains = await accountSetup().checkResendKey(key, sourceAccount);
+      if (run !== attempt) return;
       set((s) => ({
         resend:
           typeof domains === "string"
@@ -312,7 +323,7 @@ export const useAddAccount = create<AddAccountState>()((set, get) => {
 
     toggleDomain: (index) =>
       set((s) => ({
-        resend: { ...s.resend, domains: s.resend.domains.map((d, i) => (i === index ? { ...d, chosen: !d.chosen } : d)) },
+        resend: { ...s.resend, domains: s.resend.domains.map((d, i) => ({ ...d, chosen: i === index && !d.chosen })) },
       })),
 
     setSender: (index, sender) =>

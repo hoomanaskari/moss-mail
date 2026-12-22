@@ -105,9 +105,9 @@ export const tauriSetup: AccountSetup = {
       return null;
     }
   },
-  checkResendKey: async (key) => {
+  checkResendKey: async (key, sourceAccount) => {
     try {
-      const domains = await invoke<{ name: string; status: string }[]>("check_resend_key", { key });
+      const domains = await invoke<{ name: string; status: string }[]>("check_resend_key", { key, sourceAccount });
       return domains.map((d) => ({
         name: d.name,
         detail: d.status === "verified" ? "Verified" : `Not verified yet (${d.status})`,
@@ -125,7 +125,7 @@ export const tauriSetup: AccountSetup = {
       }
     }
   },
-  connectResend: ({ key, address }) => signIn(() => invoke<RustAccount>("add_resend_account", { key, email: address })),
+  connectResend: ({ key, address, sourceAccount }) => signIn(() => invoke<RustAccount>("add_resend_account", { key, email: address, sourceAccount })),
   syncProgress: noProgress,
   signInLink: () => browserSignIn.url,
   adminApprovalLink: () => `https://login.microsoftonline.com/common/adminconsent?client_id=${browserSignIn.clientId}`,

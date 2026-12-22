@@ -909,12 +909,25 @@ impl Engine {
         self.keep(connection).await
     }
 
-    pub async fn check_resend_key(&self, key: &str) -> Result<Vec<ResendDomain>> {
-        Ok(self.shared.accounts.check_resend_key(key).await?)
+    // Resolve saved keys only on the native side. The new account gets an independent
+    // Keychain item through sign_in_resend, so removing the source cannot break it.
+    fn resend_key(&self, key: String, source: Option<String>) -> Result<String> {
+        let Some(id) = source else { return Ok(key) };
+        let connection = self.shared.connection(&id)?;
+        if connection.service == MailService::Resend {
+            if let Some(Secret::ApiKey { key }) = self.shared.accounts.secret(&connection)? {
+                return Ok(key);
+            }
+        }
+        Err(Error::Invalid("This Resend connection is unavailable. Use a different API key.".into()))
     }
 
-    pub async fn add_resend_account(&self, key: &str, email: &str) -> Result<AccountInfo> {
-        let connection = self.shared.accounts.sign_in_resend(key, email).await?;
+    pub async fn check_resend_key(&self, key: String, source: Option<String>) -> Result<Vec<ResendDomain>> {
+        Ok(self.shared.accounts.check_resend_key(&self.resend_key(key, source)?).await?)
+    }
+
+    pub async fn add_resend_account(&self, key: String, email: &str, source: Option<String>) -> Result<AccountInfo> {
+        let connection = self.shared.accounts.sign_in_resend(&self.resend_key(key, source)?, email).await?;
         self.keep(connection).await
     }
 

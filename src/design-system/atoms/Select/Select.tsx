@@ -9,6 +9,7 @@ export interface SelectOption {
 }
 
 export interface SelectProps {
+  id?: string;
   value: string;
   options: SelectOption[];
   onChange: (value: string) => void;

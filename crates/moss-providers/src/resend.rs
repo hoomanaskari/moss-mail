@@ -63,6 +63,7 @@ pub struct ResendProvider {
     http: reqwest::Client,
     base: String,
     key: Secret,
+    domain: String,
     limits: Limits,
 }
 
@@ -103,16 +104,16 @@ const QUOTA_NOTE: &str =
     "Resend didn't keep this email's content: the account was over its quota when it arrived.";
 
 impl ResendProvider {
-    pub fn new(api_key: Secret) -> Result<Self> {
-        Self::with_base_url(api_key, API)
+    pub fn new(api_key: Secret, domain: &str) -> Result<Self> {
+        Self::with_base_url(api_key, domain, API)
     }
 
     /// Talks to another address than `api.resend.com` (tests, proxies).
-    pub fn with_base_url(api_key: Secret, base_url: &str) -> Result<Self> {
-        Self::with_limits(api_key, base_url, Limits::default())
+    pub fn with_base_url(api_key: Secret, domain: &str, base_url: &str) -> Result<Self> {
+        Self::with_limits(api_key, domain, base_url, Limits::default())
     }
 
-    pub(crate) fn with_limits(api_key: Secret, base_url: &str, limits: Limits) -> Result<Self> {
+    pub(crate) fn with_limits(api_key: Secret, domain: &str, base_url: &str, limits: Limits) -> Result<Self> {
         let tls = crate::tls::client_config(&crate::TlsRoots::Platform)?;
         let http = reqwest::Client::builder()
             .user_agent(concat!("Moss/", env!("CARGO_PKG_VERSION")))
@@ -125,6 +126,7 @@ impl ResendProvider {
             http,
             base: base_url.trim_end_matches('/').to_string(),
             key: api_key,
+            domain: domain.to_owned(),
             limits,
         })
     }
@@ -370,6 +372,7 @@ impl Provider for ResendProvider {
             .await?;
         let mut messages = Vec::new();
         let mut reached_known = false;
+        let mut scanned = false;
         for item in &page.data {
             if cp
                 .high_water
@@ -379,19 +382,23 @@ impl Provider for ResendProvider {
                 reached_known = true;
                 break;
             }
-            messages.push(self.listed_message(item).await?);
+            scanned = true;
+            if item.for_domain(&self.domain) {
+                messages.push(self.listed_message(item).await?);
+            }
         }
 
+        // Cursors describe the entire Resend feed, including pages with no local mail.
         let top = cp.run.take().map(|r| r.top).or_else(|| {
             page.data
                 .first()
-                .filter(|_| !messages.is_empty())
+                .filter(|_| scanned)
                 .map(|i| Mark {
                     id: i.id.clone(),
                     created_at: i.created_at,
                 })
         });
-        let last = messages.last().map(|m: &RawMessage| m.provider_id.clone());
+        let last = page.data.last().map(|m| m.id.clone());
         let more = !reached_known && page.has_more && last.is_some();
         if more {
             cp.run = top.zip(last).map(|(top, cursor)| Run { top, cursor });
@@ -653,12 +660,27 @@ struct Listed {
     #[serde(default, deserialize_with = "nullable")]
     cc: Vec<String>,
     #[serde(default, deserialize_with = "nullable")]
+    bcc: Vec<String>,
+    #[serde(default, deserialize_with = "nullable")]
     reply_to: Vec<String>,
     #[serde(default, deserialize_with = "nullable")]
     subject: String,
     created_at: DateTime<Utc>,
     #[serde(default)]
     message_id: Option<String>,
+}
+
+impl Listed {
+    fn for_domain(&self, domain: &str) -> bool {
+        self.to.iter().chain(&self.cc).chain(&self.bcc).any(|recipient| {
+            let address = recipient.trim();
+            let address = address.strip_suffix('>').and_then(|a| a.rsplit_once('<'))
+                .map_or(address, |(_, email)| email.trim());
+            address.rsplit_once('@').is_some_and(|(local, host)| {
+                !local.is_empty() && host.eq_ignore_ascii_case(domain)
+            })
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -756,7 +778,7 @@ mod tests {
 
     async fn server() -> (MockServer, ResendProvider) {
         let server = MockServer::start().await;
-        let provider = ResendProvider::with_base_url(Secret::from(KEY), &server.uri()).unwrap();
+        let provider = ResendProvider::with_base_url(Secret::from(KEY), "moss.dev", &server.uri()).unwrap();
         (server, provider)
     }
 
@@ -807,6 +829,34 @@ mod tests {
 
     fn round_trip(cp: &Checkpoint) -> Checkpoint {
         serde_json::from_str(&serde_json::to_string(cp).unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn resend_domains_page_past_foreign_mail_and_keep_aliases() {
+        let (server, provider) = server().await;
+        let at = "2026-10-30T12:00:00.000Z";
+        let mut foreign = listed("other", at);
+        foreign["to"] = json!(["me@sub.moss.dev", "me@moss.dev.example"]);
+        Mock::given(path("/emails/receiving"))
+            .and(query_param_is_missing("after"))
+            .respond_with(page(vec![foreign.clone()], true))
+            .mount(&server).await;
+        let mut items = Vec::new();
+        for field in ["to", "cc", "bcc"] {
+            let mut item = foreign.clone();
+            item["id"] = json!(field);
+            item[field] = json!(["Someone <alias@MOSS.DEV>"]);
+            items.push(item);
+            mount_email(&server, field, at).await;
+        }
+        Mock::given(path("/emails/receiving")).and(query_param("after", "other"))
+            .respond_with(page(items, false)).mount(&server).await;
+        let first = provider.fetch_since(INBOX, None, 3).await.unwrap();
+        assert!(first.more && first.messages.is_empty());
+        let next = provider.fetch_since(INBOX, Some(&first.checkpoint), 3).await.unwrap();
+        assert_eq!(ids(&next), ["to", "cc", "bcc"]);
+        let again = provider.fetch_since(INBOX, Some(&next.checkpoint), 3).await.unwrap();
+        assert!(!again.more && again.messages.is_empty());
     }
 
     #[tokio::test]
@@ -1216,7 +1266,7 @@ mod tests {
                 // No terminating chunk/body: the client must stop at its budget.
                 let _ = finish.await;
             });
-            let provider = ResendProvider::with_base_url(Secret::from(KEY), &format!("http://{address}")).unwrap();
+            let provider = ResendProvider::with_base_url(Secret::from(KEY), "moss.dev", &format!("http://{address}")).unwrap();
             let result = tokio::time::timeout(Duration::from_secs(2), provider.fetch_message(INBOX, "a")).await;
             let _ = release.send(());
             server.await.unwrap();
@@ -1373,7 +1423,7 @@ mod tests {
     #[tokio::test]
     async fn an_unreachable_server_is_a_network_error() {
         let provider =
-            ResendProvider::with_base_url(Secret::from(KEY), "http://127.0.0.1:1").unwrap();
+            ResendProvider::with_base_url(Secret::from(KEY), "moss.dev", "http://127.0.0.1:1").unwrap();
         let e = provider.domains().await.unwrap_err();
         assert!(matches!(&e, Error::Network(_)));
         assert!(!e.to_string().contains(KEY));
@@ -1563,7 +1613,7 @@ mod tests {
                 }
             }
         });
-        let provider = ResendProvider::with_base_url(Secret::from(KEY), &format!("http://{address}")).unwrap();
+        let provider = ResendProvider::with_base_url(Secret::from(KEY), "moss.dev", &format!("http://{address}")).unwrap();
         let message = OutgoingMessage { from: Address::new("sender@example.test"), to: vec![Address::new("recipient@example.test")], ..Default::default() };
         let error = provider.send(&message).await.unwrap_err();
         let (length, partial_bodies) = received.await.unwrap();
@@ -1586,7 +1636,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         drop(listener);
-        let provider = ResendProvider::with_base_url(Secret::from(KEY), &format!("http://{address}")).unwrap();
+        let provider = ResendProvider::with_base_url(Secret::from(KEY), "moss.dev", &format!("http://{address}")).unwrap();
         assert!(matches!(provider.send(&message).await, Err(Error::Network(_))));
     }
 
@@ -1691,7 +1741,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn waiting_for_change_just_waits_out_the_timeout() {
         let provider =
-            ResendProvider::with_base_url(Secret::from(KEY), "http://127.0.0.1:1").unwrap();
+            ResendProvider::with_base_url(Secret::from(KEY), "moss.dev", "http://127.0.0.1:1").unwrap();
         let started = tokio::time::Instant::now();
         let wakeup = provider
             .wait_for_change(INBOX, Duration::from_secs(300))
@@ -1747,7 +1797,7 @@ mod tests {
 
     /// Made before a test starts its clock: loading the system's certificates can be slow.
     fn quick(base: &str, limits: Limits) -> ResendProvider {
-        ResendProvider::with_limits(Secret::from(KEY), base, limits).unwrap()
+        ResendProvider::with_limits(Secret::from(KEY), "moss.dev", base, limits).unwrap()
     }
 
     /// Only the total for an API call is short: a read that waits is never what ends it.
@@ -1813,7 +1863,7 @@ mod tests {
     #[test]
     fn the_default_provider_talks_to_resend() {
         assert_eq!(
-            ResendProvider::new(Secret::from(KEY)).unwrap().base,
+            ResendProvider::new(Secret::from(KEY), "moss.dev").unwrap().base,
             "https://api.resend.com"
         );
     }

@@ -1,7 +1,7 @@
 //! Versioned migrations. Each entry moves the schema up one version; `PRAGMA user_version`
 //! records how far a database has got. Never edit a shipped migration: add a new one.
 
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51, V52, V53, V54];
 
 /// Accounts, mailboxes, threads, messages and their state, attachments, drafts, sync
 /// checkpoints and the keyword index.
@@ -1123,10 +1123,85 @@ FROM (SELECT account_id, CASE WHEN json_valid(change) THEN change ELSE '{}' END 
 JOIN json_each(q.payload, CASE WHEN json_type(q.payload, '$.ids')='array' THEN '$.ids' ELSE '$.messageIds' END) target;
 "#;
 
+/// Older versions imported every domain visible to a Resend key. Keep the bytes, flags
+/// and locations intact. Record exactly which copies we moved to Done for recovery.
+const V54: &str = r#"
+CREATE TABLE resend_archived_copies (
+    message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE
+);
+WITH received AS MATERIALIZED (
+    SELECT m.id, m.account_id, l.provider_id, lower(substr(a.address, instr(a.address, '@') + 1)) AS domain,
+           m.to_json, m.cc_json, m.bcc_json
+    FROM accounts a JOIN messages m ON m.account_id = a.id
+    JOIN message_locations l ON l.message_id = m.id
+    JOIN mailboxes b ON b.id = l.mailbox_id
+    WHERE a.provider = 'resend' AND instr(a.address, '@') > 1 AND b.name = 'INBOX'
+      AND l.provider_id <> '' AND l.provider_id NOT LIKE 'local:%'
+      AND m.deleted_from IS NULL AND m.blocked = 0 AND m.headers_only = 0
+), recipients AS MATERIALIZED (
+    SELECT id, lower(substr(email, instr(email, '@') + 1)) AS domain FROM (
+        SELECT r.id, json_extract(person.value, '$.email') AS email
+        FROM received r, json_each(json_array(r.to_json, r.cc_json, r.bcc_json)) field,
+             json_each(field.value) person
+    ) WHERE instr(email, '@') > 1
+)
+INSERT INTO resend_archived_copies
+SELECT DISTINCT wrong.id FROM received wrong
+JOIN received correct ON correct.provider_id = wrong.provider_id AND correct.account_id <> wrong.account_id
+JOIN messages m ON m.id = wrong.id
+JOIN message_raw original ON original.message_id = correct.id
+JOIN message_raw copy ON copy.message_id = wrong.id
+WHERE m.done = 0 AND m.from_me = 0 AND m.snoozed_until IS NULL AND m.flagged = 0
+  AND EXISTS (SELECT 1 FROM recipients WHERE id = correct.id AND domain = correct.domain)
+  AND NOT EXISTS (SELECT 1 FROM recipients WHERE id = wrong.id AND domain = wrong.domain)
+  AND length(original.raw) > 0 AND original.raw = copy.raw;
+UPDATE messages SET done = 1, done_at = unixepoch() * 1000
+WHERE id IN (SELECT message_id FROM resend_archived_copies);
+"#;
+
 #[cfg(test)]
 mod tests {
     use crate::test_support::*;
     use crate::Store;
+
+    #[test]
+    fn resend_domains_archive_only_proven_wrong_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("moss.db");
+        let mut old = historical_store(&path, 53);
+        for (id, address) in [("wood", "hello@wood.test"), ("key", "admin@key.test")] {
+            let mut a = account(id, address);
+            a.provider = moss_core::ProviderKind::Resend;
+            old.upsert_account(&a).unwrap();
+        }
+        for key in ["one", "two", "both", "blind", "unique", "different", "unknown", "local:sent"] {
+            let mut m = mail().id(key).to("Alias <alias@KEY.test>");
+            match key {
+                "both" => m = m.header("Cc", "hello@wood.test"),
+                "blind" => m = m.header("Bcc", "hello@wood.test"),
+                "unknown" => m = m.to("other@else.test"),
+                _ => {}
+            }
+            for id in ["wood", "key"] {
+                if id == "key" && key == "unique" { continue; }
+                if id == "key" && key == "different" { m = m.body("Different content"); }
+                old.ingest(&m.build(), &crate::MessageSource { account_id: id.into(), ..source(key) }).unwrap();
+            }
+        }
+        let snapshot = |s: &Store| s.conn.prepare("SELECT id, raw, read FROM messages m JOIN message_raw r ON m.id=r.message_id ORDER BY id")
+            .unwrap().query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?, r.get::<_, bool>(2)?)))
+            .unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
+        let before = snapshot(&old);
+        assert_eq!(before.len(), 15);
+        drop(old);
+        let s = Store::open(&path).unwrap();
+        assert_eq!(before, snapshot(&s));
+        let archived = s.conn.prepare("SELECT account_id, provider_id FROM messages m JOIN message_locations l ON m.id=l.message_id
+            WHERE done AND provider_id NOT LIKE 'local:%' ORDER BY provider_id").unwrap()
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>().unwrap();
+        assert_eq!(archived, [("wood".into(), "one".into()), ("wood".into(), "two".into())]);
+    }
 
     fn objects(store: &Store, names: &[&str]) -> Vec<String> {
         let mut statement = store.conn.prepare("SELECT name FROM sqlite_master ORDER BY name").unwrap();
