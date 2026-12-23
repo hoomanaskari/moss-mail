@@ -245,6 +245,13 @@ describe("the desktop mail backend", () => {
     await expect(tauriMail.openAttachment("12", 1)).rejects.toThrow("can't reach the server");
   });
 
+  it("requests Quick Look by message and index without opening the default app", async () => {
+    openPath.mockClear();
+    await tauriMail.quickLookAttachment("12", 1);
+    expect(invoke).toHaveBeenLastCalledWith("quick_look_attachment", { messageId: "12", index: 1 });
+    expect(openPath).not.toHaveBeenCalled();
+  });
+
   it("asks for an attachment's thumbnail, which may not exist", async () => {
     invoke.mockResolvedValueOnce("data:image/jpeg;base64,AAAA");
     expect(await tauriMail.attachmentPreview("12", 1)).toBe("data:image/jpeg;base64,AAAA");

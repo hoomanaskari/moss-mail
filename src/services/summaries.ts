@@ -88,7 +88,7 @@ export interface SummaryBackend {
   kept(threadId: string): Promise<ThreadSummaries>;
   /** A summary in this kind: the kept one when it's fresh (unless `again`), otherwise written now, replacing the one kept. Rejects with a {@link SummaryError}. */
   summarize(threadId: string, request: SummaryRequest, again?: boolean, onContent?: (content: SummaryContent) => void): Promise<SummaryView>;
-  /** Discards a conversation's summary, and its one-liner in the list. None is written in the background until a new message comes. */
+  /** Discards a conversation's summary, and its one-liner in the list. Future replies stay opted out of background summaries. */
   discard(threadId: string): Promise<void>;
   rules(): Promise<SummaryRule[]>;
   /** Makes a rule (no `id`) or changes one. A sender has one rule: saving another for it replaces it. */

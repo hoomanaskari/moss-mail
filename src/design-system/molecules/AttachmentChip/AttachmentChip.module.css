@@ -17,7 +17,7 @@
   outline-color: var(--ink-3);
 }
 
-.card:focus-visible {
+.card:focus {
   outline: 2px solid var(--ai);
   outline-offset: -2px;
 }

@@ -413,12 +413,36 @@ describe("ThreadScreen", () => {
     expect(screen.getAllByTitle("Email").every((f) => (f as HTMLIFrameElement).srcdoc.includes("img.example/tiles.jpg"))).toBe(true);
   });
 
-  it("clicking an attachment opens it", async () => {
+  it("opens and previews the original PDF after a reply", async () => {
+    const { backend } = fakeMail();
+    resetStore([thread("n", { messages: [
+      message({ id: "n-1", paragraphs: ["Proposal"], attachments: [{ index: 1, name: "Q4.pdf", size: "7 B" }] }),
+      message({ id: "n-2", paragraphs: ["Approved"] }),
+    ] })]);
+    s().open("n");
+    render(<ThreadScreen />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /Proposal/ }));
+    const pdf = screen.getByRole("button", { name: /Q4\.pdf/ });
+    await user.dblClick(pdf);
+    expect(backend.openAttachment).toHaveBeenCalledWith("n-1", 1);
+    await user.keyboard(" ");
+    expect(backend.quickLookAttachment).toHaveBeenCalledWith("n-1", 1);
+    expect(backend.openAttachment).toHaveBeenCalledOnce();
+  });
+
+  it("selects, previews and opens the newest attachment", async () => {
     const { backend } = fakeMail();
     resetStore([thread("n", { messages: [message({ id: "n-1", attachments: [{ index: 1, name: "Q4.pdf", size: "7 B" }] })] })]);
     s().open("n");
     render(<ThreadScreen />);
-    await userEvent.setup().click(screen.getByRole("button", { name: /Q4\.pdf/ }));
+    const user = userEvent.setup();
+    const pdf = screen.getByRole("button", { name: /Q4\.pdf/ });
+    await user.click(pdf);
+    expect(backend.openAttachment).not.toHaveBeenCalled();
+    await user.keyboard(" ");
+    expect(backend.quickLookAttachment).toHaveBeenCalledWith("n-1", 1);
+    await user.dblClick(pdf);
     expect(backend.openAttachment).toHaveBeenCalledWith("n-1", 1);
   });
 

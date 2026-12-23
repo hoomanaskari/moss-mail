@@ -44,6 +44,7 @@ const EarlierMessage = memo(function EarlierMessage({ message, account, first }:
   const [recipientsOpen, setRecipientsOpen] = useState(false);
   const theme = useStore((s) => s.theme);
   const readingSize = useStore((s) => s.readingSize);
+  const openAttachment = useStore((s) => s.openAttachment);
   const imagesShown = useStore((s) => s.imagesShown.includes(message.id));
   const { showImages, allowImages, openFound } = useStore(useShallow((s) => ({ showImages: s.showImages, allowImages: s.allowImages, openFound: s.openFound })));
   return (
@@ -57,6 +58,7 @@ const EarlierMessage = memo(function EarlierMessage({ message, account, first }:
       imagesShown={imagesShown}
       onShowImages={() => showImages(message.id)}
       onAllowImages={() => allowImages(message.id)}
+      onOpenAttachment={(index, mode) => openAttachment(message.id, index, mode)}
       onOpenForward={openFound}
       quoteIsNew={first}
     />
@@ -360,7 +362,7 @@ export function ThreadScreen() {
               imagesShown={s.imagesShown.includes(message.id)}
               onShowImages={() => s.showImages(message.id)}
               onAllowImages={() => s.allowImages(message.id)}
-              onOpenAttachment={(index) => s.openAttachment(message.id, index)}
+              onOpenAttachment={(index, mode) => s.openAttachment(message.id, index, mode)}
               onOpenForward={s.openFound}
               // A thread's first email quotes what you can't read above it (a forward, say), so its quote starts open.
               // Unless it answers an email that isn't here: that quote is old news.

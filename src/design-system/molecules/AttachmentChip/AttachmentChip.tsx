@@ -26,7 +26,7 @@ export interface AttachmentChipProps {
   contentType?: string;
   /** A thumbnail of what's in the file, as an image URL. */
   preview?: string;
-  onOpen?: () => void;
+  onOpen?: (mode?: "quickLook") => void;
   /** For a file going with an email being written: a remove button, and ⌫ on the card. */
   onRemove?: () => void;
 }
@@ -56,15 +56,22 @@ export function AttachmentChip({ name, size, contentType, preview, onOpen, onRem
       type="button"
       className={styles.card}
       data-kind={kind}
-      onClick={onOpen}
-      onKeyDown={
-        onRemove &&
-        ((e) => {
-          if (e.key !== "Backspace" && e.key !== "Delete") return;
+      onClick={(e) => {
+        // WebKit doesn't focus buttons on mouse clicks. Keyboard and assistive clicks have no click count.
+        e.currentTarget.focus({ preventScroll: true });
+        if (e.detail === 0) onOpen?.();
+      }}
+      onDoubleClick={() => onOpen?.()}
+      onKeyDown={(e) => {
+        if (onOpen && e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) onOpen("quickLook");
+        } else if (onRemove && (e.key === "Backspace" || e.key === "Delete")) {
           e.preventDefault();
           onRemove();
-        })
-      }
+        }
+      }}
       title={name}
       aria-label={`${name}, ${label}, ${size}`}
     >

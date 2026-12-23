@@ -166,7 +166,7 @@ impl Engine {
     }
 
     /// Discards a conversation's summary, and its one-liner in the list. Nothing writes
-    /// another until a new message comes, or you ask.
+    /// another for this conversation unless you ask.
     pub fn discard_summary(&self, thread_id: &str) -> Result<()> {
         let account_id = self.shared.store().discard_summary(thread_id)?;
         self.shared.events.emit(Event::MailChanged { account_id });

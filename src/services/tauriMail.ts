@@ -329,6 +329,7 @@ export const tauriMail: MailBackend = {
     const hits = await invoke<RustSearchHit[]>("search", { query: text, account, limit: 100 });
     return filterHits(toSearchHits(hits, query, Date.now()), filters, today());
   },
+  quickLookAttachment: (messageId, index) => invoke<void>("quick_look_attachment", { messageId, index }),
   openAttachment: async (messageId, index) => {
     let path: string;
     try {

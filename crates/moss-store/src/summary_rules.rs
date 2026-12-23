@@ -157,7 +157,7 @@ impl Store {
 
     /// Up to `limit` open conversations, newest first, that a rule should summarise: mail from
     /// the rule's sender that arrived after the rule, with no summary by `model` up to its newest message in the rule's kind (a kind
-    /// you chose stays), and not discarded since.
+    /// you chose stays), unless you discarded a summary in that conversation.
     pub fn to_summarize_by_rule(&self, model: &str, limit: usize) -> Result<Vec<(ToSummarize, SummaryRule)>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT t.id, lm.id, {RULE_COLUMNS} FROM threads t
@@ -169,7 +169,7 @@ impl Store {
                AND NOT EXISTS (SELECT 1 FROM messages WHERE thread_id = t.id AND blocked = 1)
                AND NOT EXISTS (SELECT 1 FROM thread_summaries s WHERE s.thread_id = t.id AND s.model = ?1 AND s.through >= lm.id
                    AND (s.why = 'asked' OR (s.kind = r.kind AND s.instruction = r.instruction)))
-               AND NOT EXISTS (SELECT 1 FROM discarded_summaries d WHERE d.thread_id = t.id AND d.through >= lm.id)
+               AND NOT EXISTS (SELECT 1 FROM discarded_summaries d WHERE d.thread_id = t.id)
              ORDER BY t.last_message_at DESC LIMIT ?2",
             applies("r2", "lower(om.from_email)"),
             specific_first("r2"),

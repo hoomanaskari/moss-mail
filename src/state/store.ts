@@ -289,7 +289,7 @@ interface State {
   /** Images from this message's sender, from now on, in its account. */
   allowImages(messageId: string): void;
   /** Opens one of a message's files with the system's default app. */
-  openAttachment(messageId: string, index: number): void;
+  openAttachment(messageId: string, index: number, mode?: "quickLook"): void;
   /** Asks the mail engine for thumbnails of a message's files that can have one. */
   loadPreviews(message: Message): void;
   setReplyChoice(index: number): void;
@@ -1268,7 +1268,10 @@ export const useStore = create<State>()((set, get) => ({
     set({ threads: s.threads.map(allow), doneThreads: s.doneThreads.map(allow) });
     quietly(mail().allowImages(thread.accountId, email));
   },
-  openAttachment: (messageId, index) => quietly(mail().openAttachment(messageId, index)),
+  openAttachment: (messageId, index, mode) => {
+    const action = mode === "quickLook" ? mail().quickLookAttachment : mail().openAttachment;
+    void action(messageId, index).catch(() => set({ toast: toast("Could not open attachment") }));
+  },
   loadPreviews: (message) => {
     for (const { index, name, contentType, preview } of message.attachments) {
       const key = `${message.id}:${index}`;

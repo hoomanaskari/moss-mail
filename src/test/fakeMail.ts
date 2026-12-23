@@ -89,6 +89,7 @@ export function fakeMail(overrides: Partial<MailBackend> = {}) {
     interruptedSends: vi.fn(async (): Promise<InterruptedSend[]> => []),
     dismissInterruptedSends: vi.fn(async () => {}),
     search: vi.fn(async () => []),
+    quickLookAttachment: vi.fn(async () => {}),
     openAttachment: vi.fn(async () => {}),
     attachmentPreview: vi.fn(async (): Promise<string | undefined> => undefined),
     loadMessage: vi.fn(async () => false),

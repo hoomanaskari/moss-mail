@@ -27,7 +27,7 @@ export interface MessageViewProps {
   /** Defaults to opening the link outside Moss. */
   onOpenLink?: (url: string) => void;
   /** Opens attachment `index` (see `Attachment.index`). */
-  onOpenAttachment?: (index: number) => void;
+  onOpenAttachment?: (index: number, mode?: "quickLook") => void;
   /** About the sender; with it, their name opens it as a card. */
   senderCard?: ReactNode;
   /** Opens a forward you sent of this email, by its thread id. */
@@ -146,7 +146,7 @@ export function MessageView({
               size={size}
               contentType={contentType}
               preview={preview}
-              onOpen={index === undefined ? undefined : () => onOpenAttachment(index)}
+              onOpen={index === undefined ? undefined : (mode) => onOpenAttachment(index, mode)}
             />
           ))}
         </div>

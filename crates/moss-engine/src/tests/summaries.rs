@@ -126,6 +126,15 @@ async fn a_discarded_summary_leaves_the_conversation_and_its_list_line() {
     s.engine.discard_summary(&id).unwrap();
     assert_eq!(s.events.all(), [Event::MailChanged { account_id: "gmail".into() }]);
     assert_eq!(s.engine.thread_summaries(&id, "fake-writer").unwrap().summary, None);
+    // A real sync of another reply must not send the conversation back to the writer.
+    let before = summarizer.read.lock().unwrap().clone();
+    s.fake.add(message("INBOX", 3, reply_to(&["q1@x", "q2@x"], raw("q3@x", "Re: Quote", NOW)), NOW));
+    s.engine.sync_now(Some("gmail"));
+    settle().await;
+    settle().await;
+    assert_eq!(s.engine.thread(&id).unwrap().messages.len(), 3);
+    assert_eq!(*summarizer.read.lock().unwrap(), before);
+    assert_eq!(s.engine.thread_summaries(&id, "fake-writer").unwrap().summary, None);
     // The background writer leaves it alone.
     s.engine.wake_summarizer();
     settle().await;

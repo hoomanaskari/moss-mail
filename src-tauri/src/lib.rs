@@ -948,6 +948,31 @@ async fn attachment_file<R: Runtime>(
     file.map(|path| path.display().to_string())
 }
 
+/// Resolve the quarantined file here so the window can only preview mail attachments.
+#[tauri::command]
+async fn quick_look_attachment<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    engine: State<'_, Engine>,
+    message_id: String,
+    index: u32,
+) -> Result<()> {
+    let file = engine.attachment_file(&message_id, index, &files_dir(&app)).await;
+    quick_look(tokio::process::Command::new("/usr/bin/qlmanage"), file).await
+}
+
+async fn quick_look(mut command: tokio::process::Command, file: Result<PathBuf>) -> Result<()> {
+    // qlmanage stays alive until the preview closes. Wait off the UI thread and keep filenames out of logs.
+    let status = command.arg("-p").arg(file?)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .status().await;
+    match status {
+        Ok(exit) if exit.success() => Ok(()),
+        _ => Err(Error::Unavailable("Quick Look could not preview this attachment.".into())),
+    }
+}
+
 /// A thumbnail of an attachment for its card, as a data URL; none if it can't have one.
 #[tauri::command]
 async fn attachment_preview<R: Runtime>(
@@ -1161,6 +1186,7 @@ pub fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R
         ask::ask_forget,
         ask::ask_mail_count,
         attachment_file,
+        quick_look_attachment,
         attachment_preview,
         load_message,
         storage,
@@ -1475,7 +1501,7 @@ mod tests {
             "add_address", "update_address", "remove_address", "block_address", "discover_addresses",
             "drafts", "save_draft", "draft_save_receipt", "keep_local_draft_recovery", "local_draft_recovery_index", "local_draft_recovery", "discard_local_draft_recovery", "adopt_local_draft_recovery", "delete_draft", "attach_files", "discard_draft_file", "draft_preview",
             "send_after", "schedule_send", "scheduled", "reschedule_send", "unschedule_send", "cancel_send",
-            "backup_start", "storage", "clear_cache", "rebuild_index", "preload", "attachment_file",
+            "backup_start", "storage", "clear_cache", "rebuild_index", "preload", "attachment_file", "quick_look_attachment",
             "summary_rules", "save_summary_rule", "remove_summary_rule", "automatic_summaries",
             "set_automatic_summaries", "discard_summary", "ai_summaries", "ai_summarize", "ask_moss",
             "pick_recipient", "recipient_picks", "trash_threads", "restore_to_inbox", "sent_threads",
@@ -2361,8 +2387,21 @@ mod tests {
             .unwrap()
             .starts_with("https://login.microsoftonline.com/common/oauth2/v2.0/authorize?"));
         assert_eq!(a.kind("attachment_file", json!({"messageId": "1", "index": 0})), "unavailable");
+        assert_eq!(a.kind("quick_look_attachment", json!({"messageId": "1", "index": 0})), "unavailable");
         assert_eq!(a.kind("attachment_preview", json!({"messageId": "1", "index": 0})), "unavailable");
         assert_eq!(a.kind("load_message", json!({"messageId": "1"})), "unavailable");
+    }
+
+    #[tokio::test]
+    async fn quick_look_passes_one_path_and_reports_launch_and_preview_errors() {
+        let file = PathBuf::from("/tmp/A & B.pdf");
+        let mut check = tokio::process::Command::new("/bin/sh");
+        check.args(["-c", r#"test "$#" = 2 && test "$1" = -p && test "$2" = "/tmp/A & B.pdf""#, "check"]);
+        assert!(quick_look(check, Ok(file.clone())).await.is_ok());
+        for program in ["/usr/bin/false", "/missing/qlmanage"] {
+            let result = quick_look(tokio::process::Command::new(program), Ok(file.clone())).await;
+            assert!(matches!(result, Err(Error::Unavailable(_))));
+        }
     }
 
     #[test]
@@ -2410,7 +2449,7 @@ mod tests {
             ("send_after", "hold"), ("reschedule_send", "operation"), ("schedule_send", "draft"),
             ("unschedule_send", "operation"), ("search", "query"), ("sync_now", "account"),
             ("set_attachment_text", "on"), ("set_cache_limit", "bytes"), ("preload", "ids"),
-            ("attachment_file", "messageId"), ("attachment_preview", "messageId"), ("load_message", "messageId"), ("ask_moss", "chat"),
+            ("quick_look_attachment", "messageId"), ("attachment_file", "messageId"), ("attachment_preview", "messageId"), ("load_message", "messageId"), ("ask_moss", "chat"),
         ];
         for (command, arg) in first {
             let refused = a.call(command, json!({ arg: [[]] })).unwrap_err();
@@ -2443,6 +2482,8 @@ mod tests {
             ("add_resend_account", "key", "email"), ("remove_address", "account", "email"),
             ("allow_images", "account", "email"), ("forget_sender_rule", "account", "sender"),
             ("pick_recipient", "typed", "email"),
+            ("attachment_file", "messageId", "index"), ("attachment_preview", "messageId", "index"),
+            ("quick_look_attachment", "messageId", "index"),
         ];
         for (command, given, arg) in second {
             let refused = a.call(command, json!({ given: "fixture", arg: [[]] })).unwrap_err();

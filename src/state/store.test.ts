@@ -1668,6 +1668,13 @@ describe("with real mail", () => {
     expect(s().threads.find((t) => t.id === "b")?.messages[0].headersOnly).toBe(true);
   });
 
+  it("reports a failed attachment action", async () => {
+    fakeMail({ openAttachment: async () => { throw new Error("offline"); } });
+    s().openAttachment("b-1", 2);
+    await flush();
+    expect(s().toast?.text).toBe("Could not open attachment");
+  });
+
   it("opening an attachment hands it to the mail engine", () => {
     const { backend } = fakeMail();
     s().openAttachment("b-1", 2);

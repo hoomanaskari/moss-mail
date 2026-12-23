@@ -72,8 +72,8 @@ describe("MessageView", () => {
     render(
       <MessageView message={email} account={work} recipientsOpen={false} onToggleRecipients={vi.fn()} onOpenAttachment={onOpenAttachment} />,
     );
-    await userEvent.setup().click(screen.getByRole("button", { name: /budget\.xlsx/ }));
-    expect(onOpenAttachment).toHaveBeenCalledWith(2);
+    await userEvent.setup().dblClick(screen.getByRole("button", { name: /budget\.xlsx/ }));
+    expect(onOpenAttachment).toHaveBeenCalledWith(2, undefined);
   });
 
   it("demo attachments have nothing to open", async () => {

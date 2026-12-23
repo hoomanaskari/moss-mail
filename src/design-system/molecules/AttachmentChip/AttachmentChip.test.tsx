@@ -4,14 +4,20 @@ import { describe, expect, it, vi } from "vitest";
 import { AttachmentChip } from "./AttachmentChip";
 
 describe("AttachmentChip", () => {
-  it("reads out the file's name, kind and size and opens it on click", async () => {
+  it("reads out the file's name, kind and size and opens it on double click", async () => {
     const onOpen = vi.fn();
     render(<AttachmentChip name="Budget.pdf" size="240 KB" onOpen={onOpen} />);
     const chip = screen.getByRole("button", { name: "Budget.pdf, PDF document, 240 KB" });
     expect(chip).toHaveTextContent("PDF");
     expect(chip).toHaveTextContent("240 KB");
     expect(chip).toHaveAttribute("title", "Budget.pdf");
-    await userEvent.click(chip);
+    const user = userEvent.setup();
+    await user.click(chip);
+    expect(chip).toHaveFocus();
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.keyDown(chip, { key: " ", repeat: true });
+    expect(onOpen).not.toHaveBeenCalled();
+    await user.dblClick(chip);
     expect(onOpen).toHaveBeenCalledOnce();
   });
 

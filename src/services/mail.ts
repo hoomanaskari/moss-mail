@@ -276,6 +276,8 @@ export interface MailBackend {
   interruptedSends(): Promise<InterruptedSend[]>;
   dismissInterruptedSends(ids: string[]): Promise<void>;
   search(query: string, filters: SearchFilters): Promise<SearchHit[]>;
+  /** Preview the attachment in macOS Quick Look. */
+  quickLookAttachment(messageId: string, index: number): Promise<void>;
   /** Opens one of a message's files with the system's default app. */
   openAttachment(messageId: string, index: number): Promise<void>;
   /** A small picture of what's in one of a message's files, as an image URL; none if it can't have one. */
@@ -443,6 +445,7 @@ export const demoMail: MailBackend = {
   interruptedSends: async () => [],
   dismissInterruptedSends: done,
   search: async () => [],
+  quickLookAttachment: done,
   openAttachment: done,
   attachmentPreview: async () => undefined,
   loadMessage: async () => false,

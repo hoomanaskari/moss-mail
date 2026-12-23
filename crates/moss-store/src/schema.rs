@@ -458,8 +458,8 @@ CREATE TABLE summary_rules (
 "#;
 
 /// One summary per conversation: the kind you chose last replaces the one before (only the
-/// newest is kept on upgrading). A summary you discard isn't written again in the background
-/// until a newer message than `through` comes.
+/// newest is kept on upgrading). Discarding opts the thread out of background summaries.
+/// `through` records the newest message at the time of discard.
 const V17: &str = r#"
 CREATE TABLE thread_summary (
     thread_id   INTEGER PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,

@@ -63,12 +63,12 @@ const TO_SUMMARIZE: &str = "SELECT t.id, lm.id, EXISTS (SELECT 1 FROM messages W
                AND NOT EXISTS (SELECT 1 FROM messages WHERE thread_id = t.id AND blocked = 1)
                AND (lm.split = 'important' OR EXISTS (SELECT 1 FROM messages WHERE thread_id = t.id AND from_me = 1))
                AND NOT EXISTS (SELECT 1 FROM summaries s WHERE s.thread_id = t.id AND s.model = ?1 AND s.through >= lm.id)
-               AND NOT EXISTS (SELECT 1 FROM discarded_summaries d WHERE d.thread_id = t.id AND d.through >= lm.id)
+               AND NOT EXISTS (SELECT 1 FROM discarded_summaries d WHERE d.thread_id = t.id)
              ORDER BY t.last_message_at DESC LIMIT ?2";
 
 impl Store {
     /// Up to `limit` conversations that matter whose summary from `model` is missing or older
-    /// than their newest message, newest first; not one whose summary you discarded since. A conversation of one message has its
+    /// than their newest message, newest first; excluding threads where you discarded a summary. A conversation of one message has its
     /// preview, so it needs none.
     pub fn to_summarize(&self, model: &str, limit: usize) -> Result<Vec<ToSummarize>> {
         if !self.automatic_summaries()? {
@@ -115,7 +115,9 @@ impl Store {
     /// Saves a conversation's one-liner, written by `model` from its messages up to `through`.
     pub fn set_summary(&self, c: &ToSummarize, text: &str, model: &str, now: i64) -> Result<()> {
         self.conn.execute(
-            "INSERT OR REPLACE INTO summaries (thread_id, text, model, through, made_at, why) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT OR REPLACE INTO summaries (thread_id, text, model, through, made_at, why)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6
+             WHERE NOT EXISTS (SELECT 1 FROM discarded_summaries WHERE thread_id = ?1)",
             params![c.thread_id, text, model, c.through, now, c.why.name()],
         )?;
         Ok(())

@@ -95,14 +95,15 @@ impl Store {
         let thread_id = c.thread_id.to_string();
         let rule = self.summary_rule_for(&thread_id)?;
         let why = if rule.is_some_and(|r| &r.request == request) { SummaryWhy::Rule } else { SummaryWhy::Asked };
-        let tx = self.conn.transaction()?;
-        tx.execute(
+        // A rule may have started before discard. Only an explicit request can bypass
+        // the opt-out, even if the chosen kind happens to match a rule.
+        self.conn.execute(
             "INSERT OR REPLACE INTO thread_summaries (thread_id, kind, instruction, model, through, content, why, made_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![c.thread_id, name(&request.kind), request.instruction, model, c.through, to_json(content), why.name(), now],
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
+             WHERE ?9 OR NOT EXISTS (SELECT 1 FROM discarded_summaries WHERE thread_id = ?1)",
+            params![c.thread_id, name(&request.kind), request.instruction, model, c.through, to_json(content), why.name(), now,
+                c.why == SummaryWhy::Asked],
         )?;
-        tx.execute("DELETE FROM discarded_summaries WHERE thread_id = ?1", [c.thread_id])?;
-        tx.commit()?;
         let newest = self.newest(&thread_id)?;
         Ok(SummaryView {
             request: request.clone(),
@@ -128,9 +129,8 @@ impl Store {
         Ok(ThreadSummaries { summary, rule: self.summary_rule_for(thread_id)? })
     }
 
-    /// Discards a conversation's summary and its automatic one-liner. Neither is written
-    /// again in the background until a new message comes. Returns its account, whose list
-    /// changed.
+    /// Remove both summaries and opt this conversation out of background summaries.
+    /// Return its account so the list can refresh.
     pub fn discard_summary(&mut self, thread_id: &str) -> Result<String> {
         let newest = self.newest(thread_id)?;
         let id = parse_id(thread_id);
@@ -268,8 +268,11 @@ mod tests {
     }
 
     #[test]
-    fn a_discarded_summary_is_gone_with_the_one_liner_until_a_new_message() {
-        let mut store = store_with_work();
+    fn discard_blocks_background_summaries_across_replies_and_manual_requests() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("moss.db");
+        let mut store = Store::open(&db).unwrap();
+        store.upsert_account(&account("work", "maya@northwind.co")).unwrap();
         store.save_summary_rule(None, "northwind.co", &of(SummaryKind::Facts), NOV_1 - 1).unwrap();
         let a = ingest(&mut store, "1:1", &mail().id("a@x").build());
         ingest(&mut store, "1:2", &mail().id("b@x").subject("Re: Q4 budget").reply_to(&["a@x"]).build());
@@ -283,18 +286,43 @@ mod tests {
         // Nothing writes it again in the background…
         assert!(store.to_summarize("e4b", 5).unwrap().is_empty());
         assert!(store.to_summarize_by_rule("e4b", 5).unwrap().is_empty());
-        // …until a new message comes.
+        // Replies must not restart either job, even after a relaunch.
+        drop(store);
+        let mut store = Store::open(&db).unwrap();
         ingest(&mut store, "1:3", &mail().id("c@x").subject("Re: Q4 budget").reply_to(&["b@x"]).build());
-        assert_eq!(store.to_summarize("e4b", 5).unwrap().len(), 1);
-        assert_eq!(store.to_summarize_by_rule("e4b", 5).unwrap().len(), 1);
-        // Asking for one keeps it as usual, and forgets the discard.
-        store.discard_summary(&a.thread_id).unwrap();
+        assert!(store.to_summarize("e4b", 5).unwrap().is_empty());
+        assert!(store.to_summarize_by_rule("e4b", 5).unwrap().is_empty());
+        // A one-off request still works without turning background summaries back on.
         let c = store.to_summarize_now(&a.thread_id).unwrap();
         let short = store.keep_summary(&c, &of(SummaryKind::Short), "e4b", &SummaryContent::Text { text: "x".into() }, NOV_1).unwrap();
         assert_eq!(store.thread_summaries(&a.thread_id, "e4b").unwrap().summary, Some(short));
         let discards: i64 = store.conn.query_row("SELECT count(*) FROM discarded_summaries", [], |r| r.get(0)).unwrap();
-        assert_eq!(discards, 0);
+        assert_eq!(discards, 1);
+        ingest(&mut store, "1:4", &mail().id("d@x").subject("Re: Q4 budget").reply_to(&["c@x"]).build());
+        let other = ingest(&mut store, "1:5", &mail().id("e@x").subject("Other").build());
+        ingest(&mut store, "1:6", &mail().id("f@x").subject("Re: Other").reply_to(&["e@x"]).build());
+        let auto = store.to_summarize("new-model", 5).unwrap();
+        let rules = store.to_summarize_by_rule("new-model", 5).unwrap();
+        assert_eq!(auto.len(), 1);
+        assert_eq!(rules.len(), 1);
+        assert_eq!(auto[0].thread_id.to_string(), other.thread_id);
+        assert_eq!(rules[0].0.thread_id, auto[0].thread_id);
         assert!(matches!(store.discard_summary("nope"), Err(Error::NotFound { .. })));
+    }
+
+    #[test]
+    fn jobs_already_running_cannot_restore_a_discarded_summary() {
+        let mut store = store_with_work();
+        store.save_summary_rule(None, "northwind.co", &of(SummaryKind::Facts), NOV_1 - 1).unwrap();
+        let a = ingest(&mut store, "1:1", &mail().id("a@x").build());
+        ingest(&mut store, "1:2", &mail().id("b@x").subject("Re: Q4 budget").reply_to(&["a@x"]).build());
+        let (c, rule) = store.to_summarize_by_rule("e4b", 5).unwrap().remove(0);
+        let auto = store.to_summarize("e4b", 1).unwrap().remove(0);
+        store.discard_summary(&a.thread_id).unwrap();
+        store.set_summary(&auto, "Late", "e4b", NOV_1).unwrap();
+        store.keep_summary(&c, &rule.request, "e4b", &SummaryContent::Facts { items: vec![] }, NOV_1).unwrap();
+        assert_eq!(store.thread_summaries(&a.thread_id, "e4b").unwrap().summary, None);
+        assert_eq!(store.thread(&a.thread_id, NOV_1).unwrap().unwrap().summary.ai_summary, None);
     }
 
     #[test]
